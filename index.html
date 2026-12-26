@@ -1,0 +1,2483 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FourPets • Hidratação Inteligente & Smart Bowl</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Plus Jakarta Sans & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        cream: {
+                            DEFAULT: '#FAF6F0',
+                            dark: '#F3ECE2',
+                            border: '#E7DDD0'
+                        },
+                        wine: {
+                            DEFAULT: '#6B1D3A',
+                            hover: '#52142B',
+                            light: '#8C274C',
+                            tint: '#F7EBF0'
+                        },
+                        hydro: {
+                            DEFAULT: '#1E4E79',
+                            accent: '#2E6FA3',
+                            light: '#EAF2F8',
+                            deep: '#153858'
+                        },
+                        charcoal: '#1E1E24',
+                        muted: '#6B6570'
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Fundo e Tipografia Base */
+        body {
+            background: radial-gradient(circle at top left, #F3ECE2 0%, #E3D8C8 100%);
+            font-family: 'Inter', sans-serif;
+            color: #1E1E24;
+            overflow-x: hidden;
+        }
+
+        h1, h2, h3, .font-display {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+
+        /* Oculta scrollbar interna mantendo rolagem suave no mobile */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Animação do anel circular de progresso */
+        .progress-ring__circle {
+            transition: stroke-dashoffset 0.75s cubic-bezier(0.4, 0, 0.2, 1), stroke 0.4s ease;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+
+        /* Animação suave de entrada de tela */
+        .view-fade {
+            animation: fadeIn 0.25s ease-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Efeito de brilho suave no indicador líquido da tigela */
+        @keyframes liquidShimmer {
+            0% { transform: translateX(-100%); }
+            100% { transform: translateX(100%); }
+        }
+        .liquid-bar::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.28), transparent);
+            animation: liquidShimmer 2.8s infinite;
+        }
+
+        /* Estilos de impressão para Exportação em PDF do Laudo Veterinário */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #vet-print-area, #vet-print-area * {
+                visibility: visible;
+            }
+            #vet-print-area {
+                position: fixed;
+                left: 0;
+                top: 0;
+                width: 100%;
+                background: white !important;
+                padding: 24px !important;
+                box-shadow: none !important;
+                border: none !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-0 sm:p-4 md:p-6">
+
+    <!-- MOLDURA DE SMARTPHONE RESPONSIVA (TELA CHEIA NO MOBILE / CENTRALIZADA NO DESKTOP) -->
+    <div id="phone-frame" class="relative w-full sm:w-[416px] h-[100dvh] sm:h-[856px] bg-cream sm:rounded-[48px] sm:border-[10px] sm:border-[#1E1E24] shadow-[0_25px_70px_-15px_rgba(30,30,36,0.35)] flex flex-col overflow-hidden">
+
+        <!-- Barra de Status Superior (Visual Desktop) -->
+        <div class="hidden sm:flex items-center justify-between px-7 pt-3 pb-1.5 bg-cream select-none z-30 shrink-0">
+            <span id="app-live-clock" class="text-xs font-bold text-charcoal">--:--</span>
+            <div class="w-28 h-6 bg-[#1E1E24] rounded-full flex items-center justify-end px-2.5">
+                <span class="w-2.5 h-2.5 rounded-full bg-hydro border border-hydro-accent/50"></span>
+            </div>
+            <div class="flex items-center gap-1.5 text-charcoal">
+                <i data-lucide="bluetooth" class="w-3.5 h-3.5 text-hydro-accent"></i>
+                <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
+                <div class="w-5 h-2.5 border border-charcoal rounded-[3px] p-[1px] flex items-center">
+                    <div class="w-3.5 h-full bg-charcoal rounded-[1px]"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- CABEÇALHO SUPERIOR COM MARCA + REGISTRO MANUAL + NOTIFICAÇÕES -->
+        <header class="px-3.5 pt-3 pb-2.5 bg-cream/95 backdrop-blur-md border-b border-cream-border flex items-center justify-between gap-2 z-20 shrink-0">
+            <!-- Identidade FourPets -->
+            <div class="flex items-center gap-2 shrink-0">
+                <div class="w-9 h-9 rounded-xl bg-wine flex items-center justify-center shadow-sm shadow-wine/25 shrink-0">
+                    <!-- Emblema FourPets: Gota + Pata -->
+                    <svg class="w-5 h-5 text-cream" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" fill="rgba(255,255,255,0.16)"/>
+                        <circle cx="12" cy="14" r="2.1" fill="currentColor"/>
+                        <circle cx="9.2" cy="11.2" r="0.95" fill="currentColor"/>
+                        <circle cx="14.8" cy="11.2" r="0.95" fill="currentColor"/>
+                    </svg>
+                </div>
+                <div class="leading-tight">
+                    <span class="font-display font-extrabold text-[15px] tracking-tight text-wine block">FourPets</span>
+                    <span class="text-[9.5px] font-bold uppercase tracking-wider text-hydro block">Smart Bowl</span>
+                </div>
+            </div>
+
+            <!-- Ações do Topo: Registro Manual fora da Smart Bowl + Sino de Notificações -->
+            <div class="flex items-center gap-1.5 min-w-0 justify-end">
+                <button
+                    onclick="openManualWaterModal()"
+                    class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-2xl bg-hydro-light hover:bg-hydro text-hydro hover:text-white border border-hydro/25 transition active:scale-[0.98] text-left max-w-[205px] shadow-xs group"
+                    title="Registrar água ingerida fora da Smart Bowl"
+                >
+                    <span class="w-6 h-6 rounded-xl bg-hydro text-white group-hover:bg-white/20 flex items-center justify-center shrink-0">
+                        <i data-lucide="droplet" class="w-3.5 h-3.5"></i>
+                    </span>
+                    <span class="text-[9.5px] font-bold leading-[1.18] tracking-tight">
+                        Seu pet bebeu água e não foi da Smart Bowl? Insira aqui
+                    </span>
+                </button>
+
+                <!-- Conexão com a Smart Bowl / EMQX -->
+                <button
+                    onclick="openMqttSettings()"
+                    class="relative w-10 h-10 rounded-2xl bg-white border border-cream-border text-charcoal hover:bg-hydro-light hover:text-hydro transition active:scale-95 flex items-center justify-center shrink-0"
+                    title="Conectar à Smart Bowl"
+                >
+                    <i data-lucide="wifi" class="w-4 h-4"></i>
+                    <span id="mqtt-indicator" class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-red-500 border-2 border-white"></span>
+                </button>
+
+                <!-- Botão de Notificações -->
+                <button
+                    onclick="openAlertsModal()"
+                    class="relative w-10 h-10 rounded-2xl bg-white border border-cream-border text-charcoal hover:bg-wine-tint hover:text-wine transition active:scale-95 flex items-center justify-center shrink-0"
+                    title="Central de Alertas Inteligentes"
+                >
+                    <i data-lucide="bell" class="w-4 h-4"></i>
+                    <span id="alert-badge" class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-wine text-white text-[10px] font-bold flex items-center justify-center shadow-sm">0</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- BANNER DE NOTIFICAÇÕES TOAST -->
+        <div id="toast-container" class="absolute top-20 left-3.5 right-3.5 z-50 pointer-events-none flex flex-col gap-2"></div>
+
+        <!-- ÁREA PRINCIPAL ROLÁVEL -->
+        <main id="app-content" class="flex-1 overflow-y-auto no-scrollbar px-4 pt-3.5 pb-28 space-y-4">
+            <!-- Conteúdo renderizado dinamicamente pelo JS -->
+        </main>
+
+        <!-- BARRA DE NAVEGAÇÃO INFERIOR (5 ABAS COM "INÍCIO" CENTRALIZADA NA 3ª POSIÇÃO) -->
+        <nav class="absolute bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-cream-border px-2 pt-2 pb-4 sm:pb-5 grid grid-cols-5 items-end z-30 shadow-[0_-6px_24px_rgba(30,30,36,0.06)]">
+            <!-- 1. Pets -->
+            <button onclick="switchTab('pets')" data-tab="pets" class="nav-btn flex flex-col items-center justify-center gap-1 py-1 rounded-xl transition text-muted hover:text-charcoal">
+                <i data-lucide="paw-print" class="w-5 h-5"></i>
+                <span class="text-[10px] font-semibold">Pets</span>
+            </button>
+
+            <!-- 2. Dicas -->
+            <button onclick="switchTab('tips')" data-tab="tips" class="nav-btn flex flex-col items-center justify-center gap-1 py-1 rounded-xl transition text-muted hover:text-charcoal">
+                <i data-lucide="sparkles" class="w-5 h-5"></i>
+                <span class="text-[10px] font-semibold">Dicas</span>
+            </button>
+
+            <!-- 3. INÍCIO (CENTRALIZADA COM DESTAQUE ELEGANTE) -->
+            <button onclick="switchTab('dashboard')" data-tab="dashboard" class="nav-btn nav-center flex flex-col items-center justify-center -mt-6 transition group">
+                <div id="nav-home-pill" class="w-13 h-13 w-[52px] h-[52px] rounded-2xl bg-wine text-white flex items-center justify-center shadow-lg shadow-wine/30 border-4 border-cream transition-transform group-active:scale-95">
+                    <i data-lucide="home" class="w-5 h-5"></i>
+                </div>
+                <span class="text-[10px] font-extrabold mt-1">Início</span>
+            </button>
+
+            <!-- 4. Relatórios -->
+            <button onclick="switchTab('reports')" data-tab="reports" class="nav-btn flex flex-col items-center justify-center gap-1 py-1 rounded-xl transition text-muted hover:text-charcoal">
+                <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+                <span class="text-[10px] font-semibold">Relatórios</span>
+            </button>
+
+            <!-- 5. Perfil -->
+            <button onclick="switchTab('profile')" data-tab="profile" class="nav-btn flex flex-col items-center justify-center gap-1 py-1 rounded-xl transition text-muted hover:text-charcoal">
+                <i data-lucide="user" class="w-5 h-5"></i>
+                <span class="text-[10px] font-semibold">Perfil</span>
+            </button>
+        </nav>
+
+        <!-- OVERLAY DE MODAIS INTERNOS -->
+        <div id="modal-backdrop" class="hidden absolute inset-0 bg-charcoal/50 backdrop-blur-[2px] z-40 flex items-end sm:items-center justify-center p-0 sm:p-3 transition-opacity">
+            <div id="modal-box" class="bg-cream w-full max-h-[88%] rounded-t-3xl sm:rounded-3xl border border-cream-border shadow-2xl flex flex-col overflow-hidden view-fade">
+                <!-- Conteúdo do modal injetado via JS -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. BASE DE DADOS DE RAÇAS, CURIOSIDADES ("VOCÊ SABIA?") E DICAS
+        // =========================================================================
+
+        const STORAGE_KEY = 'fourpets_smartbowl_state_v2';
+
+        const BREEDS_DB = [
+            // GATOS
+            {
+                id: 'persa',
+                name: 'Persa',
+                species: 'cat',
+                renalRisk: 'Alto',
+                riskBadgeColor: 'bg-wine-tint text-wine',
+                factorAdjust: 1.15,
+                predisposition: 'Doença Renal Policística (PKD) e formação de urólitos de oxalato de cálcio.',
+                recommendation: 'Ração úmida diária recomendada, fonte corrente silenciosa e tigela larga para conforto dos bigodes.',
+                baseMlPerKg: 55
+            },
+            {
+                id: 'siames',
+                name: 'Siamês',
+                species: 'cat',
+                renalRisk: 'Moderado-Alto',
+                riskBadgeColor: 'bg-amber-100 text-amber-800',
+                factorAdjust: 1.10,
+                predisposition: 'Amiloidose renal e sensibilidade urinária por baixa ingestão hídrica natural.',
+                recommendation: 'Distribuir pontos de água fresca longe da caixa de areia e complementar com sachês úmidos.',
+                baseMlPerKg: 52
+            },
+            {
+                id: 'maine-coon',
+                name: 'Maine Coon',
+                species: 'cat',
+                renalRisk: 'Moderado',
+                riskBadgeColor: 'bg-amber-100 text-amber-800',
+                factorAdjust: 1.08,
+                predisposition: 'Porte grande exige maior volume hídrico diário e monitoramento renal preventivo.',
+                recommendation: 'Tigelas amplas com água renovada frequentemente ao longo do dia.',
+                baseMlPerKg: 50
+            },
+            {
+                id: 'srd-gato',
+                name: 'SRD (Sem Raça Definida - Gato)',
+                species: 'cat',
+                renalRisk: 'Moderado',
+                riskBadgeColor: 'bg-hydro-light text-hydro',
+                factorAdjust: 1.05,
+                predisposition: 'Doença do Trato Urinário Inferior Felino (DTUIF) em rotinas com baixa ingestão de líquidos.',
+                recommendation: 'Estimular o consumo com água fresca em movimento e alimentação mista.',
+                baseMlPerKg: 50
+            },
+            // CÃES
+            {
+                id: 'golden',
+                name: 'Golden Retriever',
+                species: 'dog',
+                renalRisk: 'Baixo-Moderado',
+                riskBadgeColor: 'bg-emerald-100 text-emerald-800',
+                factorAdjust: 1.05,
+                predisposition: 'Alta perda hídrica por ofegação em atividades físicas intensas e pelagem densa.',
+                recommendation: 'Reposição hídrica imediata após passeios e água fresca sempre disponível.',
+                baseMlPerKg: 60
+            },
+            {
+                id: 'bulldog-frances',
+                name: 'Bulldog Francês',
+                species: 'dog',
+                renalRisk: 'Alto',
+                riskBadgeColor: 'bg-wine-tint text-wine',
+                factorAdjust: 1.18,
+                predisposition: 'Síndrome Braquicefálica: maior esforço respiratório e tendência rápida à desidratação.',
+                recommendation: 'Monitoramento contínuo da meta diária e água limpa sempre ao alcance em local arejado.',
+                baseMlPerKg: 65
+            },
+            {
+                id: 'pug',
+                name: 'Pug',
+                species: 'dog',
+                renalRisk: 'Alto',
+                riskBadgeColor: 'bg-wine-tint text-wine',
+                factorAdjust: 1.15,
+                predisposition: 'Braquicefalia e predisposição a cálculos urinários quando há retenção hídrica.',
+                recommendation: 'Incentivar pequenas ingestões frequentes ao longo de todo o dia.',
+                baseMlPerKg: 62
+            },
+            {
+                id: 'shih-tzu',
+                name: 'Shih Tzu',
+                species: 'dog',
+                renalRisk: 'Moderado-Alto',
+                riskBadgeColor: 'bg-amber-100 text-amber-800',
+                factorAdjust: 1.10,
+                predisposition: 'Predisposição genética a cálculos renais/vesicais e displasia renal.',
+                recommendation: 'Água filtrada e higienização frequente da tigela para evitar acúmulo de biofilme.',
+                baseMlPerKg: 58
+            },
+            {
+                id: 'dachshund',
+                name: 'Dachshund',
+                species: 'dog',
+                renalRisk: 'Moderado',
+                riskBadgeColor: 'bg-hydro-light text-hydro',
+                factorAdjust: 1.05,
+                predisposition: 'Sensibilidade do trato urinário e importância da hidratação para manutenção metabólica.',
+                recommendation: 'Tigela em altura ergonômica para conforto cervical durante a ingestão.',
+                baseMlPerKg: 55
+            },
+            {
+                id: 'labrador',
+                name: 'Labrador Retriever',
+                species: 'dog',
+                renalRisk: 'Baixo',
+                riskBadgeColor: 'bg-emerald-100 text-emerald-800',
+                factorAdjust: 1.05,
+                predisposition: 'Alto gasto energético diário exige volume constante após brincadeiras.',
+                recommendation: 'Manter a Smart Bowl abastecida antes e após os exercícios diários.',
+                baseMlPerKg: 60
+            },
+            {
+                id: 'srd-cao',
+                name: 'SRD (Sem Raça Definida - Cão)',
+                species: 'dog',
+                renalRisk: 'Baixo',
+                riskBadgeColor: 'bg-emerald-100 text-emerald-800',
+                factorAdjust: 1.00,
+                predisposition: 'Prevenção geral de cálculos urinários e manutenção da saúde renal ao longo da vida.',
+                recommendation: 'Acompanhar a meta proporcional ao peso, idade e rotina de exercícios.',
+                baseMlPerKg: 55
+            }
+        ];
+
+        const DAILY_FACTS = [
+            {
+                tag: 'Saúde Renal Felina',
+                title: 'Por que gatos bebem pouca água naturalmente?',
+                text: 'Os gatos evoluíram de ancestrais do deserto e possuem baixo impulso de sede. Na natureza, obtinham cerca de 70% da água através das presas. Quando comem apenas ração seca, precisam compensar ativamente na tigela para proteger os rins.',
+                stat: 'Até 30% dos gatos idosos desenvolvem doença renal crônica.'
+            },
+            {
+                tag: 'Sinais de Desidratação',
+                title: 'Como reconhecer desidratação leve em casa?',
+                text: 'Gengivas secas ou pegajosas, apatia, urina muito concentrada e perda de elasticidade da pele na nuca são sinais clínicos de atenção. Acompanhar quedas no consumo diário permite agir antes desses sintomas surgirem.',
+                stat: 'Queda de 25% no consumo por 48h já merece atenção preventiva.'
+            },
+            {
+                tag: 'Comportamento & Bem-Estar',
+                title: 'O fenômeno da "Fadiga dos Bigodes"',
+                text: 'As vibrissas (bigodes) dos gatos são altamente sensíveis. Recipientes estreitos e fundos incomodam ao encostar nas bordas, reduzindo a vontade de beber. A Smart Bowl possui abertura ergonômica que evita esse desconforto.',
+                stat: 'Tigelas largas podem elevar em até 22% a frequência de ingestão.'
+            },
+            {
+                tag: 'Saúde Preventiva',
+                title: 'Água e proteção do trato urinário',
+                text: 'Manter a meta diária de água dilui a urina e reduz drasticamente a concentração de minerais responsáveis por cristais e cálculos vesicais, tanto em cães quanto em gatos.',
+                stat: 'A água representa cerca de 60% a 70% do peso corporal adulto.'
+            }
+        ];
+
+        const HYDRATION_TIPS = [
+            {
+                id: 'tip-1',
+                species: 'all',
+                category: 'Frescor Diário',
+                icon: 'refresh-cw',
+                title: 'Troque a água várias vezes ao dia',
+                desc: 'Renovar a água pela manhã e à noite mantém o frescor, remove impurezas superficiais e torna o consumo muito mais atrativo.',
+                priorityTag: 'Essencial'
+            },
+            {
+                id: 'tip-2',
+                species: 'cat',
+                category: 'Instinto Felino',
+                icon: 'waves',
+                title: 'Utilize fontes ou água em movimento',
+                desc: 'Muitos gatos preferem água corrente por instinto. Combinar a Smart Bowl com fontes silenciosas pode ampliar o consumo diário.',
+                priorityTag: 'Para Gatos'
+            },
+            {
+                id: 'tip-3',
+                species: 'cat',
+                category: 'Alimentação Úmida',
+                icon: 'soup',
+                title: 'Complemente com alimentação úmida',
+                desc: 'Sachês e patês possuem entre 75% e 80% de água em sua composição, sendo grandes aliados na prevenção de doenças renais.',
+                priorityTag: 'Prevenção Renal'
+            },
+            {
+                id: 'tip-4',
+                species: 'all',
+                category: 'Estratégia Ambiental',
+                icon: 'map-pin',
+                title: 'Posicione mais de um ponto de água na casa',
+                desc: 'Mantenha os potes longe da caixa de areia e do comedouro. O fácil acesso em diferentes cômodos aumenta a frequência de visitas.',
+                priorityTag: 'Ambiente'
+            },
+            {
+                id: 'tip-5',
+                species: 'dog',
+                category: 'Rotina Ativa',
+                icon: 'footprints',
+                title: 'Ofereça água logo após passeios',
+                desc: 'Cães perdem bastante líquido pela respiração ofegante após caminhadas. Se beber fora de casa, registre no botão do topo do app!',
+                priorityTag: 'Para Cães'
+            },
+            {
+                id: 'tip-6',
+                species: 'all',
+                category: 'Higiene Preventiva',
+                icon: 'shield-check',
+                title: 'Higienize os recipientes regularmente',
+                desc: 'Lave a cuba da tigela com detergente neutro e esponja macia a cada 2 dias para eliminar o biofilme e preservar o sabor da água.',
+                priorityTag: 'Higiene'
+            }
+        ];
+
+        // =========================================================================
+        // 2. ESTADO INICIAL E PERSISTÊNCIA EM LOCALSTORAGE
+        // =========================================================================
+
+        function getDefaultState() {
+            return {
+                activeTab: 'dashboard', // Abre sempre na aba Início (centralizada)
+                readSmartAlertIds: [],
+                selectedPetId: 'pet-1',
+                historyPeriod: 'week',  // 'week' | 'month'
+                reportPeriod: 'week',   // 'week' | 'month'
+                breedFilterSpecies: 'all',
+                breedSearch: '',
+                factIndex: 0,
+                smartBowl: {
+                    id: 'FP-BOWL-X1-884',
+                    name: 'FourPets Smart Bowl Pro',
+                    connected: false,
+                    currentWeightG: null,
+                    lastAnimal: null,
+                    battery: null,
+                    capacityMl: 1500,
+                    currentVolumeMl: 1140 // 76% cheia
+                },
+                tutor: {
+                    name: 'Mariana Costa',
+                    email: 'mariana.costa@email.com',
+                    vetName: 'Dra. Camila Nogueira (CRMV-MG 14.892)',
+                    vetClinic: 'Clínica VetCare Preventiva',
+                    notifications: {
+                        belowGoal: true,
+                        suddenDrop: true,
+                        dehydrationRisk: true,
+                        friendlyReminders: true
+                    }
+                },
+                checklist: [
+                    { id: 'chk-1', label: 'Renovar água fresca da Smart Bowl (Manhã)', done: true },
+                    { id: 'chk-2', label: 'Higienizar a cuba removível com sabão neutro', done: false },
+                    { id: 'chk-3', label: 'Oferecer porção úmida complementar para Mia', done: false }
+                ],
+                pets: [
+                    {
+                        id: 'pet-1',
+                        name: 'Thor',
+                        species: 'dog',
+                        breedId: 'golden',
+                        weight: 28.5,
+                        age: 4,
+                        sex: 'Macho',
+                        activity: 'high',
+                        foodType: 'dry',
+                        bleTag: 'BLE-FP-019A',
+                        avatarBg: 'bg-amber-100 text-amber-800',
+                        emoji: '🐕',
+                        todayIntakeMl: 1620,
+                        weeklyHistory: [2150, 2240, 2080, 2290, 2190, 2210, 1620],
+                        monthlyHistory: [2180, 2210, 2140, 2050],
+                        logs: [
+                            { id: 'l-1', petId: 'pet-1', amount: 210, time: '18:55', relative: 'Há 46 min', method: 'Smart Bowl (BLE)' },
+                            { id: 'l-2', petId: 'pet-1', amount: 390, time: '15:20', relative: 'Há 4h 21m', method: 'Smart Bowl (BLE)' },
+                            { id: 'l-3', petId: 'pet-1', amount: 460, time: '11:45', relative: 'Há 7h 56m', method: 'Smart Bowl (BLE)' },
+                            { id: 'l-4', petId: 'pet-1', amount: 560, time: '08:10', relative: 'Há 11h 31m', method: 'Smart Bowl (BLE)' }
+                        ]
+                    },
+                    {
+                        id: 'pet-2',
+                        name: 'Mia',
+                        species: 'cat',
+                        breedId: 'persa',
+                        weight: 4.2,
+                        age: 6,
+                        sex: 'Fêmea',
+                        activity: 'low',
+                        foodType: 'mixed',
+                        bleTag: 'BLE-FP-042B',
+                        avatarBg: 'bg-wine-tint text-wine',
+                        emoji: '🐈',
+                        todayIntakeMl: 115,
+                        weeklyHistory: [230, 225, 240, 215, 165, 135, 115],
+                        monthlyHistory: [235, 228, 205, 160],
+                        logs: [
+                            { id: 'l-5', petId: 'pet-2', amount: 35, time: '17:40', relative: 'Há 2h 01m', method: 'Smart Bowl (BLE)' },
+                            { id: 'l-6', petId: 'pet-2', amount: 45, time: '12:15', relative: 'Há 7h 26m', method: 'Smart Bowl (BLE)' },
+                            { id: 'l-7', petId: 'pet-2', amount: 35, time: '07:50', relative: 'Há 11h 51m', method: 'Smart Bowl (BLE)' }
+                        ]
+                    },
+                    {
+                        id: 'pet-3',
+                        name: 'Bento',
+                        species: 'dog',
+                        breedId: 'bulldog-frances',
+                        weight: 12.0,
+                        age: 3,
+                        sex: 'Macho',
+                        activity: 'moderate',
+                        foodType: 'dry',
+                        bleTag: 'BLE-FP-088C',
+                        avatarBg: 'bg-hydro-light text-hydro',
+                        emoji: '🐶',
+                        todayIntakeMl: 810,
+                        weeklyHistory: [920, 960, 890, 980, 940, 950, 810],
+                        monthlyHistory: [940, 955, 925, 905],
+                        logs: [
+                            { id: 'l-8', petId: 'pet-3', amount: 150, time: '18:10', relative: 'Há 1h 31m', method: 'Smart Bowl (BLE)' },
+                            { id: 'l-9', petId: 'pet-3', amount: 280, time: '14:05', relative: 'Há 5h 36m', method: 'Smart Bowl (BLE)' },
+                            { id: 'l-10', petId: 'pet-3', amount: 380, time: '09:30', relative: 'Há 10h 11m', method: 'Smart Bowl (BLE)' }
+                        ]
+                    }
+                ]
+            };
+        }
+
+        function loadState() {
+            const fallback = getDefaultState();
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return fallback;
+                const parsed = JSON.parse(raw);
+                // Garante integridade e inicia sempre na aba Início (centralizada)
+                return {
+                    ...fallback,
+                    ...parsed,
+                    readSmartAlertIds: Array.isArray(parsed.readSmartAlertIds) ? parsed.readSmartAlertIds : [],
+                    activeTab: 'dashboard',
+                    smartBowl: { ...fallback.smartBowl, ...(parsed.smartBowl || {}) },
+                    tutor: {
+                        ...fallback.tutor,
+                        ...(parsed.tutor || {}),
+                        notifications: {
+                            ...fallback.tutor.notifications,
+                            ...(parsed.tutor && parsed.tutor.notifications ? parsed.tutor.notifications : {})
+                        }
+                    }
+                };
+            } catch (err) {
+                console.error('Erro ao carregar dados do localStorage:', err);
+                return fallback;
+            }
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+            } catch (err) {
+                console.error('Erro ao salvar dados no localStorage:', err);
+            }
+        }
+
+        let appState = loadState();
+
+        // =========================================================================
+        // 3. CÁLCULO AUTOMÁTICO DE META HÍDRICA (SEM TEMPERATURA) E ALERTAS
+        // =========================================================================
+
+        function getBreed(breedId) {
+            return BREEDS_DB.find(b => b.id === breedId) || BREEDS_DB[0];
+        }
+
+        /**
+         * Calcula a meta diária de hidratação (ml) usando:
+         * Peso, Espécie/Raça (base + fator de predisposição), Idade, Nível de Atividade e Alimentação.
+         */
+        function calculateHydrationGoal(pet) {
+            const breed = getBreed(pet.breedId);
+            const basePerKg = breed.baseMlPerKg;
+
+            // Fator Idade
+            let ageFactor = 1.0;
+            let ageLabel = 'Adulto (1.0x)';
+            if (pet.age < 1) {
+                ageFactor = 1.20;
+                ageLabel = 'Filhote (+20%)';
+            } else if (pet.age >= 8) {
+                ageFactor = 1.10;
+                ageLabel = 'Sênior (+10%)';
+            }
+
+            // Fator Atividade
+            const activityMap = {
+                low: { factor: 0.92, label: 'Baixa (-8%)' },
+                moderate: { factor: 1.00, label: 'Moderada (1.0x)' },
+                high: { factor: 1.18, label: 'Alta (+18%)' }
+            };
+            const actInfo = activityMap[pet.activity] || activityMap.moderate;
+
+            // Fator Alimentação
+            const foodMap = {
+                dry: { factor: 1.05, label: 'Ração Seca (+5%)' },
+                mixed: { factor: 0.90, label: 'Mista (-10% via alimento)' },
+                wet: { factor: 0.75, label: 'Úmida (-25% via alimento)' }
+            };
+            const foodInfo = foodMap[pet.foodType] || foodMap.dry;
+
+            const breedFactor = breed.factorAdjust;
+            const rawGoal = pet.weight * basePerKg * ageFactor * actInfo.factor * foodInfo.factor * breedFactor;
+            const goalMl = Math.max(50, Math.round(rawGoal / 5) * 5);
+
+            return {
+                goalMl,
+                basePerKg,
+                ageFactor,
+                ageLabel,
+                actInfo,
+                foodInfo,
+                breedFactor,
+                breedName: breed.name
+            };
+        }
+
+        /**
+         * Gera alertas preventivos inteligentes a partir do consumo atual e histórico recente
+         */
+        function generateSmartAlerts() {
+            const alerts = [];
+            const notif = appState.tutor.notifications;
+
+            appState.pets.forEach(pet => {
+                const { goalMl } = calculateHydrationGoal(pet);
+                const pct = Math.round((pet.todayIntakeMl / goalMl) * 100);
+                const breed = getBreed(pet.breedId);
+
+                // Verifica queda repentina em relação à média dos 3 dias anteriores
+                const hist = pet.weeklyHistory || [];
+                if (hist.length >= 6 && notif.suddenDrop) {
+                    const prev3Avg = (hist[3] + hist[4] + hist[5]) / 3;
+                    if (prev3Avg > 0) {
+                        const dropPct = Math.round(((prev3Avg - pet.todayIntakeMl) / prev3Avg) * 100);
+                        if (dropPct >= 30) {
+                            alerts.push({
+                                id: `drop-${pet.id}`,
+                                severity: 'high',
+                                petId: pet.id,
+                                petName: pet.name,
+                                title: `Queda repentina no consumo de ${pet.name}`,
+                                message: `Hoje (${pet.todayIntakeMl} ml) está ${dropPct}% abaixo da média dos últimos dias. Atenção especial à saúde renal da raça ${breed.name}.`,
+                                actionLabel: 'Ver Dicas Preventivas',
+                                actionType: 'tips'
+                            });
+                        }
+                    }
+                }
+
+                // Alerta de baixa ingestão / risco de desidratação
+                if (pct < 60 && (notif.belowGoal || notif.dehydrationRisk)) {
+                    alerts.push({
+                        id: `low-${pet.id}`,
+                        severity: pct < 45 ? 'high' : 'medium',
+                        petId: pet.id,
+                        petName: pet.name,
+                        title: `${pet.name} atingiu apenas ${pct}% da meta diária`,
+                        message: `Faltam ${Math.max(0, goalMl - pet.todayIntakeMl)} ml para completar a meta preventiva de ${goalMl} ml hoje.`,
+                        actionLabel: 'Registrar Água Manual',
+                        actionType: 'manual'
+                    });
+                }
+            });
+
+            // Identifica alertas já lidos e atualiza o badge apenas com não lidos.
+            const readIds = appState.readSmartAlertIds || [];
+            alerts.forEach(alert => {
+                alert.read = readIds.includes(alert.id);
+            });
+
+            const unreadCount = alerts.filter(alert => !alert.read).length;
+            const badge = document.getElementById('alert-badge');
+            if (badge) {
+                badge.textContent = unreadCount;
+                badge.classList.toggle('hidden', unreadCount === 0);
+            }
+
+            return alerts;
+        }
+
+        function getBowlPercent() {
+            const { currentVolumeMl, capacityMl } = appState.smartBowl;
+            return Math.min(100, Math.max(0, Math.round((currentVolumeMl / capacityMl) * 100)));
+        }
+
+        function formatMl(val) {
+            return Number(val).toLocaleString('pt-BR');
+        }
+
+        // =========================================================================
+        // 4. CONTROLE DE NAVEGAÇÃO, PET ATIVO E TOASTS
+        // =========================================================================
+
+        function showToast(title, subtitle, type = 'success') {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+
+            const toast = document.createElement('div');
+            const styles = {
+                hydro: 'bg-hydro text-white border-hydro-accent/40',
+                success: 'bg-charcoal text-white border-emerald-400/40',
+                warning: 'bg-wine text-white border-wine-light'
+            };
+            const iconName = type === 'hydro' ? 'droplets' : (type === 'warning' ? 'alert-triangle' : 'check-circle-2');
+
+            toast.className = `${styles[type] || styles.success} pointer-events-auto rounded-2xl p-3.5 shadow-xl border flex items-start gap-3 view-fade`;
+            toast.innerHTML = `
+                <div class="p-1.5 rounded-xl bg-white/15 shrink-0 mt-0.5">
+                    <i data-lucide="${iconName}" class="w-4 h-4 text-cream"></i>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <p class="text-xs font-bold leading-tight">${title}</p>
+                    <p class="text-[11px] text-white/85 mt-0.5 leading-snug">${subtitle}</p>
+                </div>
+            `;
+
+            container.appendChild(toast);
+            lucide.createIcons();
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(-6px)';
+                toast.style.transition = 'all 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3400);
+        }
+
+        function getActivePet() {
+            return appState.pets.find(p => p.id === appState.selectedPetId) || appState.pets[0];
+        }
+
+        function selectPet(petId) {
+            appState.selectedPetId = petId;
+            saveState();
+            renderCurrentView();
+        }
+
+        function deletePet(petId) {
+            const pet = appState.pets.find(p => p.id === petId);
+            if (!pet) return;
+            if (appState.pets.length <= 1) {
+                showToast('Não é possível excluir', 'Cadastre outro pet antes de excluir o último.', 'alert-circle');
+                return;
+            }
+            if (!window.confirm(`Deseja realmente excluir ${pet.name}? Os registros de hidratação desse pet também serão removidos deste aparelho.`)) return;
+
+            appState.pets = appState.pets.filter(p => p.id !== petId);
+            if (appState.selectedPetId === petId) appState.selectedPetId = appState.pets[0].id;
+            saveState();
+            renderCurrentView();
+            showToast('Pet excluído', `${pet.name} foi removido do cadastro deste aparelho.`, 'check-circle');
+        }
+
+        function updateAppClock() {
+            const clock = document.getElementById('app-live-clock');
+            if (!clock) return;
+            clock.textContent = new Intl.DateTimeFormat('pt-BR', {
+                hour: '2-digit', minute: '2-digit', hour12: false
+            }).format(new Date());
+        }
+
+        function updateNavHighlight(tab) {
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                const isTarget = btn.dataset.tab === tab;
+                const isCenter = btn.classList.contains('nav-center');
+
+                if (isCenter) {
+                    const pill = document.getElementById('nav-home-pill');
+                    if (pill) {
+                        pill.classList.toggle('bg-wine', isTarget);
+                        pill.classList.toggle('text-white', isTarget);
+                        pill.classList.toggle('shadow-wine/30', isTarget);
+                        pill.classList.toggle('bg-cream-dark', !isTarget);
+                        pill.classList.toggle('text-charcoal', !isTarget);
+                        pill.classList.toggle('shadow-black/10', !isTarget);
+                    }
+                    btn.classList.toggle('text-wine', isTarget);
+                    btn.classList.toggle('text-muted', !isTarget);
+                } else {
+                    btn.classList.toggle('text-wine', isTarget);
+                    btn.classList.toggle('bg-wine-tint/70', isTarget);
+                    btn.classList.toggle('font-bold', isTarget);
+                    btn.classList.toggle('text-muted', !isTarget);
+                }
+            });
+        }
+
+        function switchTab(tab) {
+            appState.activeTab = tab;
+            updateNavHighlight(tab);
+            renderCurrentView();
+        }
+
+        function renderCurrentView() {
+            const container = document.getElementById('app-content');
+            container.scrollTop = 0;
+
+            generateSmartAlerts();
+            updateNavHighlight(appState.activeTab);
+
+            switch (appState.activeTab) {
+                case 'dashboard':
+                    container.innerHTML = renderDashboardView();
+                    break;
+                case 'pets':
+                    container.innerHTML = renderPetsAndBreedsView();
+                    break;
+                case 'tips':
+                    container.innerHTML = renderTipsAndFactsView();
+                    break;
+                case 'reports':
+                    container.innerHTML = renderReportsView();
+                    break;
+                case 'profile':
+                    container.innerHTML = renderProfileView();
+                    break;
+            }
+            lucide.createIcons();
+        }
+
+        // =========================================================================
+        // 5. TELA INÍCIO (DASHBOARD) — SEM TEMPERATURAS E SEM BOTÃO DUPLICADO
+        // =========================================================================
+
+        function renderDashboardView() {
+            const pet = getActivePet();
+            const breed = getBreed(pet.breedId);
+            const goalData = calculateHydrationGoal(pet);
+            const rawPct = Math.round((pet.todayIntakeMl / goalData.goalMl) * 100);
+            const ringPct = Math.min(100, rawPct);
+            const remaining = Math.max(0, goalData.goalMl - pet.todayIntakeMl);
+
+            // Anel SVG (r = 68)
+            const radius = 68;
+            const circumference = 2 * Math.PI * radius;
+            const strokeDashoffset = circumference - (ringPct / 100) * circumference;
+            const ringColor = rawPct >= 90 ? '#10B981' : (rawPct >= 60 ? '#2E6FA3' : '#6B1D3A');
+
+            const statusText = rawPct >= 100 ? 'Meta Atingida!' : (rawPct >= 65 ? 'Hidratação Saudável' : 'Atenção: Abaixo da Meta');
+            const statusBadgeClass = rawPct >= 100 ? 'bg-emerald-100 text-emerald-800' : (rawPct >= 65 ? 'bg-hydro-light text-hydro' : 'bg-wine-tint text-wine');
+
+            const lastLog = pet.logs && pet.logs.length > 0 ? pet.logs[0] : null;
+            const alerts = generateSmartAlerts().filter(a => a.petId === pet.id);
+
+            // Nível da Tigela Smart Bowl (% cheia em relação à capacidade total)
+            const bowlPct = getBowlPercent();
+            const bowlStatusColor = bowlPct <= 25 ? 'text-wine' : 'text-hydro';
+
+            // Histórico Semanal / Mensal
+            const isWeek = appState.historyPeriod === 'week';
+            const labels = isWeek ? ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Hoje'] : ['Sem 1', 'Sem 2', 'Sem 3', 'Atual'];
+            const values = isWeek ? pet.weeklyHistory : pet.monthlyHistory;
+            const maxVal = Math.max(goalData.goalMl * 1.15, ...values, 100);
+
+            return `
+            <div class="view-fade space-y-4">
+                <!-- SELETOR HORIZONTAL DE PETS -->
+                <div class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+                    ${appState.pets.map(p => {
+                        const active = p.id === pet.id;
+                        return `
+                        <button onclick="selectPet('${p.id}')" class="flex items-center gap-2 px-3 py-2 rounded-2xl border transition shrink-0 ${active ? 'bg-wine text-white border-wine shadow-sm shadow-wine/20' : 'bg-white text-charcoal border-cream-border hover:border-wine/40'}">
+                            <span class="text-base">${p.emoji}</span>
+                            <div class="text-left">
+                                <p class="text-xs font-bold leading-none">${p.name}</p>
+                                <p class="text-[10px] ${active ? 'text-white/80' : 'text-muted'} mt-0.5">${getBreed(p.breedId).name.split(' ')[0]}</p>
+                            </div>
+                        </button>
+                        `;
+                    }).join('')}
+                    <button onclick="openPetFormModal()" class="flex items-center gap-1.5 px-3 py-2.5 rounded-2xl border border-dashed border-wine/40 text-wine bg-wine-tint/50 hover:bg-wine-tint transition shrink-0 text-xs font-bold">
+                        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                        <span>Pet</span>
+                    </button>
+                </div>
+
+                <!-- CARD SMART BOWL: APENAS CONEXÃO E % CHEIA DA TIGELA (SEM TEMPERATURA) -->
+                <div class="bg-white rounded-3xl p-4 border border-cream-border shadow-sm space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <span class="relative flex h-2.5 w-2.5">
+                                <span class="relative flex h-2.5 w-2.5">
+                                <span class="relative inline-flex rounded-full h-2.5 w-2.5 ${appState.smartBowl.connected ? 'bg-emerald-500' : 'bg-red-500'}"></span>
+                            </span>
+                            <span class="text-xs font-extrabold text-charcoal">${appState.smartBowl.connected ? 'Smart Bowl conectada' : 'Smart Bowl desconectada'}</span>
+                        </div>
+                        <span class="text-[10px] font-mono font-bold bg-cream px-2 py-0.5 rounded-full text-hydro border border-cream-border">${pet.name}</span>
+                    </div>
+
+                    <!-- Leitura real recebida do HX711; nao estimar percentual sem calibracao de volume -->
+                    <div class="bg-cream/65 rounded-2xl p-3 border border-cream-border space-y-2">
+                        <div class="flex items-center justify-between">
+                            <div class="flex items-center gap-1.5">
+                                <i data-lucide="scale" class="w-4 h-4 text-hydro-accent"></i>
+                                <span class="text-xs font-extrabold text-charcoal">Volume estimado de água</span>
+                            </div>
+                            <span class="text-sm font-display font-extrabold text-hydro">${appState.smartBowl.currentWeightG == null ? '--' : Math.max(0, Number(appState.smartBowl.currentWeightG)).toLocaleString('pt-BR', {maximumFractionDigits:0}) + ' ml'}</span>
+                        </div>
+                        <p class="text-[10px] text-muted">Estimativa pela leitura do HX711: para água, 1 g ≈ 1 ml. A tara deve ser feita com a tigela vazia.</p>
+                        <div class="flex items-center justify-between pt-0.5">
+                            <span class="text-[11px] font-semibold text-muted">
+                                ${formatMl(appState.smartBowl.currentVolumeMl)} ml de ${formatMl(appState.smartBowl.capacityMl)} ml
+                            </span>
+                            <button
+                                onclick="refillSmartBowl()"
+                                class="text-[11px] font-bold text-hydro hover:text-wine transition flex items-center gap-1 bg-white px-2.5 py-1 rounded-xl border border-cream-border hover:border-wine/30 active:scale-95"
+                            >
+                                <i data-lucide="rotate-ccw" class="w-3 h-3"></i>
+                                <span>Marcar como reabastecida</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ALERTA INTELIGENTE DO PET ATIVO (QUANDO HOUVER) -->
+                ${alerts.length > 0 ? `
+                <div class="bg-wine-tint border border-wine/25 rounded-2xl p-3.5 flex items-start gap-3">
+                    <div class="p-2 rounded-xl bg-wine text-white shrink-0">
+                        <i data-lucide="alert-circle" class="w-4 h-4"></i>
+                    </div>
+                    <div class="flex-1">
+                        <p class="text-xs font-bold text-wine">${alerts[0].title}</p>
+                        <p class="text-[11px] text-charcoal/85 mt-0.5 leading-relaxed">${alerts[0].message}</p>
+                        <button onclick="${alerts[0].actionType === 'tips' ? "switchTab('tips')" : `openManualWaterModal('${pet.id}')`}" class="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-wine underline">
+                            <span>${alerts[0].actionLabel}</span>
+                            <i data-lucide="arrow-right" class="w-3 h-3"></i>
+                        </button>
+                    </div>
+                </div>
+                ` : ''}
+
+                <!-- CARD PRINCIPAL: META DE HIDRATAÇÃO DIÁRIA (SEM BOTÃO DUPLICADO ABAIXO) -->
+                <div class="bg-white rounded-3xl p-5 border border-cream-border shadow-sm relative overflow-hidden">
+                    <div class="flex items-center justify-between mb-2">
+                        <div>
+                            <h2 class="text-base font-extrabold text-charcoal">Hidratação de ${pet.name}</h2>
+                            <p class="text-[11px] text-muted">${breed.name} • ${pet.weight} kg</p>
+                        </div>
+                        <span class="text-[11px] font-bold px-2.5 py-1 rounded-full ${statusBadgeClass}">
+                            ${statusText}
+                        </span>
+                    </div>
+
+                    <!-- Anel de Progresso SVG -->
+                    <div class="flex items-center justify-between gap-4 my-3">
+                        <div class="relative w-40 h-40 flex items-center justify-center shrink-0">
+                            <svg class="w-full h-full" viewBox="0 0 160 160">
+                                <circle cx="80" cy="80" r="${radius}" fill="transparent" stroke="#EAF2F8" stroke-width="13" />
+                                <circle class="progress-ring__circle" cx="80" cy="80" r="${radius}" fill="transparent" stroke="${ringColor}" stroke-width="13" stroke-linecap="round" stroke-dasharray="${circumference}" stroke-dashoffset="${strokeDashoffset}" />
+                            </svg>
+                            <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                                <span class="text-2xl font-display font-extrabold text-charcoal">${rawPct}%</span>
+                                <span class="text-[11px] font-semibold text-muted">da meta</span>
+                            </div>
+                        </div>
+
+                        <div class="flex-1 space-y-2.5">
+                            <div class="bg-hydro-light/70 rounded-2xl p-2.5 border border-hydro/15">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-hydro">Ingerido Hoje</span>
+                                <p class="text-xl font-display font-extrabold text-charcoal">${formatMl(pet.todayIntakeMl)} <span class="text-xs font-semibold text-muted">ml</span></p>
+                            </div>
+                            <div class="bg-cream rounded-2xl p-2.5 border border-cream-border">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[10px] font-bold uppercase tracking-wider text-muted">Meta Diária</span>
+                                    <button onclick="openFormulaModal('${pet.id}')" class="text-[10px] font-bold text-wine underline">Fórmula</button>
+                                </div>
+                                <p class="text-lg font-display font-extrabold text-wine">${formatMl(goalData.goalMl)} <span class="text-xs font-semibold text-muted">ml</span></p>
+                                <p class="text-[10px] text-muted mt-0.5">${remaining > 0 ? `Faltam ${formatMl(remaining)} ml` : 'Objetivo concluído 🎉'}</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Último Registro de Ingestão -->
+                    <div class="bg-cream/80 rounded-2xl px-3.5 py-2.5 border border-cream-border flex items-center justify-between">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-8 h-8 rounded-xl bg-hydro-light text-hydro flex items-center justify-center">
+                                <i data-lucide="clock" class="w-4 h-4"></i>
+                            </div>
+                            <div>
+                                <p class="text-[11px] font-bold text-charcoal">Último registro: ${lastLog ? `+${lastLog.amount} ml` : 'Sem registros'}</p>
+                                <p class="text-[10px] text-muted">${lastLog ? `${lastLog.relative} (${lastLog.time}) • ${lastLog.method}` : 'Aguardando ingestão'}</p>
+                            </div>
+                        </div>
+                        <button onclick="openLogsHistoryModal('${pet.id}')" class="text-[11px] font-bold text-hydro hover:underline">Histórico</button>
+                    </div>
+                </div>
+
+                <!-- GRÁFICO DE HISTÓRICO SEMANAL & MENSAL -->
+                <div class="bg-white rounded-3xl p-4 border border-cream-border shadow-sm">
+                    <div class="flex items-center justify-between mb-3">
+                        <div>
+                            <h3 class="text-sm font-extrabold text-charcoal">Histórico de Consumo</h3>
+                            <p class="text-[11px] text-muted">Meta individual: ${formatMl(goalData.goalMl)} ml/dia</p>
+                        </div>
+                        <div class="flex bg-cream p-1 rounded-xl border border-cream-border">
+                            <button onclick="setHistoryPeriod('week')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${isWeek ? 'bg-wine text-white shadow-sm' : 'text-muted'}">Semana</button>
+                            <button onclick="setHistoryPeriod('month')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${!isWeek ? 'bg-wine text-white shadow-sm' : 'text-muted'}">Mês</button>
+                        </div>
+                    </div>
+
+                    <div class="relative pt-4 pb-1">
+                        <!-- Linha tracejada indicando a meta -->
+                        <div class="absolute left-0 right-0 border-t border-dashed border-wine/40 flex justify-end pointer-events-none" style="bottom: ${Math.min(115, Math.round((goalData.goalMl / maxVal) * 115) + 22)}px;">
+                            <span class="text-[9px] font-bold text-wine bg-white px-1 -mt-2">Meta</span>
+                        </div>
+
+                        <div class="grid ${isWeek ? 'grid-cols-7' : 'grid-cols-4'} gap-2 items-end h-36 pt-4">
+                            ${values.map((val, idx) => {
+                                const heightPx = Math.max(14, Math.round((val / maxVal) * 115));
+                                const reached = val >= goalData.goalMl * 0.90;
+                                const isToday = idx === values.length - 1;
+                                return `
+                                <div class="flex flex-col items-center gap-1.5 group">
+                                    <span class="text-[9px] font-bold text-charcoal opacity-80 group-hover:opacity-100">${val}</span>
+                                    <div class="w-full max-w-[28px] bg-cream rounded-t-xl flex items-end justify-center overflow-hidden" style="height: 115px;">
+                                        <div class="w-full rounded-t-xl transition-all duration-500 ${isToday ? 'bg-wine' : (reached ? 'bg-hydro-accent' : 'bg-hydro/55')}" style="height: ${heightPx}px;"></div>
+                                    </div>
+                                    <span class="text-[10px] font-bold ${isToday ? 'text-wine' : 'text-muted'}">${labels[idx]}</span>
+                                </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+                </div>
+            </div>
+            `;
+        }
+
+        // =========================================================================
+        // 6. TELA PETS & BANCO DE RAÇAS
+        // =========================================================================
+
+        function renderPetsAndBreedsView() {
+            const filteredBreeds = BREEDS_DB.filter(b => {
+                const matchSpecies = appState.breedFilterSpecies === 'all' || b.species === appState.breedFilterSpecies;
+                const matchText = b.name.toLowerCase().includes(appState.breedSearch.toLowerCase()) ||
+                                  b.predisposition.toLowerCase().includes(appState.breedSearch.toLowerCase());
+                return matchSpecies && matchText;
+            });
+
+            return `
+            <div class="view-fade space-y-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-lg font-extrabold text-charcoal">Meus Pets & Coleiras BLE</h2>
+                        <p class="text-xs text-muted">Identificação individual na Smart Bowl</p>
+                    </div>
+                    <button onclick="openPetFormModal()" class="px-3.5 py-2 rounded-2xl bg-wine text-white text-xs font-bold shadow-sm hover:bg-wine-hover transition flex items-center gap-1.5">
+                        <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                        <span>Novo Pet</span>
+                    </button>
+                </div>
+
+                <!-- Lista de Pets -->
+                <div class="space-y-3">
+                    ${appState.pets.map(pet => {
+                        const breed = getBreed(pet.breedId);
+                        const goal = calculateHydrationGoal(pet);
+                        const actText = { low: 'Baixa', moderate: 'Moderada', high: 'Alta' }[pet.activity];
+                        const foodText = { dry: 'Ração Seca', mixed: 'Mista', wet: 'Úmida' }[pet.foodType];
+
+                        return `
+                        <div class="bg-white rounded-3xl p-4 border border-cream-border shadow-sm">
+                            <div class="flex items-start justify-between gap-3">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-12 h-12 rounded-2xl ${pet.avatarBg} flex items-center justify-center text-2xl shrink-0 border border-black/5">
+                                        ${pet.emoji}
+                                    </div>
+                                    <div>
+                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                            <h3 class="font-extrabold text-sm text-charcoal">${pet.name}</h3>
+                                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-cream text-muted">${pet.species === 'dog' ? 'Cão' : 'Gato'} • ${pet.sex}</span>
+                                        </div>
+                                        <p class="text-xs font-medium text-muted">${breed.name} • ${pet.weight} kg • ${pet.age} anos</p>
+                                        <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                                            <span class="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-hydro bg-hydro-light px-2 py-0.5 rounded-md">
+                                                <i data-lucide="bluetooth" class="w-2.5 h-2.5"></i> ${pet.bleTag}
+                                            </span>
+                                            <span class="text-[10px] font-bold text-wine bg-wine-tint px-2 py-0.5 rounded-md">
+                                                Meta: ${formatMl(goal.goalMl)} ml/dia
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-1 shrink-0">
+                                    <button onclick="openPetFormModal('${pet.id}')" class="p-2 rounded-xl bg-cream hover:bg-wine-tint text-charcoal hover:text-wine transition" title="Editar Pet" aria-label="Editar ${pet.name}">
+                                        <i data-lucide="pencil" class="w-4 h-4"></i>
+                                    </button>
+                                    <button onclick="deletePet('${pet.id}')" class="p-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 transition" title="Excluir Pet" aria-label="Excluir ${pet.name}">
+                                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-3 gap-2 mt-3 pt-2.5 border-t border-cream-border/70 text-[11px]">
+                                <div>
+                                    <span class="text-muted block text-[10px]">Atividade</span>
+                                    <span class="font-bold text-charcoal">${actText}</span>
+                                </div>
+                                <div>
+                                    <span class="text-muted block text-[10px]">Alimentação</span>
+                                    <span class="font-bold text-charcoal">${foodText}</span>
+                                </div>
+                                <div class="text-right">
+                                    <span class="text-muted block text-[10px]">Risco Renal</span>
+                                    <span class="font-bold text-wine">${breed.renalRisk}</span>
+                                </div>
+                            </div>
+                        </div>
+                        `;
+                    }).join('')}
+                </div>
+
+                <!-- Banco de Raças -->
+                <div class="bg-white rounded-3xl p-4 border border-cream-border shadow-sm space-y-3">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-charcoal flex items-center gap-1.5">
+                            <i data-lucide="book-open-check" class="w-4 h-4 text-wine"></i>
+                            <span>Banco de Raças & Saúde Renal</span>
+                        </h3>
+                        <p class="text-[11px] text-muted">Ajusta automaticamente a meta diária conforme predisposições</p>
+                    </div>
+
+                    <div class="space-y-2">
+                        <div class="relative">
+                            <i data-lucide="search" class="w-4 h-4 text-muted absolute left-3 top-2.5"></i>
+                            <input type="text" value="${appState.breedSearch}" oninput="updateBreedSearch(this.value)" placeholder="Buscar raça (ex: Persa, Bulldog, Golden)..." class="w-full pl-9 pr-3 py-2 rounded-xl bg-cream border border-cream-border text-xs focus:outline-none focus:border-wine">
+                        </div>
+                        <div class="flex gap-1.5">
+                            <button onclick="setBreedFilter('all')" class="flex-1 py-1.5 rounded-xl text-[11px] font-bold transition ${appState.breedFilterSpecies === 'all' ? 'bg-charcoal text-white' : 'bg-cream text-muted'}">Todas (${BREEDS_DB.length})</button>
+                            <button onclick="setBreedFilter('dog')" class="flex-1 py-1.5 rounded-xl text-[11px] font-bold transition ${appState.breedFilterSpecies === 'dog' ? 'bg-hydro text-white' : 'bg-cream text-muted'}">Cães</button>
+                            <button onclick="setBreedFilter('cat')" class="flex-1 py-1.5 rounded-xl text-[11px] font-bold transition ${appState.breedFilterSpecies === 'cat' ? 'bg-wine text-white' : 'bg-cream text-muted'}">Gatos</button>
+                        </div>
+                    </div>
+
+                    <div class="space-y-2.5 max-h-80 overflow-y-auto no-scrollbar pr-0.5">
+                        ${filteredBreeds.map(b => `
+                        <div class="p-3 rounded-2xl bg-cream/65 border border-cream-border space-y-1.5">
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-sm">${b.species === 'dog' ? '🐕' : '🐈'}</span>
+                                    <span class="text-xs font-extrabold text-charcoal">${b.name}</span>
+                                </div>
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${b.riskBadgeColor}">Risco: ${b.renalRisk}</span>
+                            </div>
+                            <p class="text-[11px] text-charcoal/85 leading-snug"><strong class="text-charcoal">Predisposição:</strong> ${b.predisposition}</p>
+                            <p class="text-[11px] text-hydro leading-snug"><strong>Recomendação:</strong> ${b.recommendation}</p>
+                            <div class="flex items-center justify-between pt-1 text-[10px] font-bold text-muted">
+                                <span>Base: ${b.baseMlPerKg} ml/kg</span>
+                                <span>Fator Raça: ${b.factorAdjust}x</span>
+                            </div>
+                        </div>
+                        `).join('')}
+                    </div>
+                </div>
+            </div>
+            `;
+        }
+
+        // =========================================================================
+        // 7. TELA DICAS & "VOCÊ SABIA?"
+        // =========================================================================
+
+        function renderTipsAndFactsView() {
+            const pet = getActivePet();
+            const breed = getBreed(pet.breedId);
+            const fact = DAILY_FACTS[appState.factIndex];
+            const relevantTips = HYDRATION_TIPS.filter(t => t.species === 'all' || t.species === pet.species);
+
+            return `
+            <div class="view-fade space-y-4">
+                <!-- VOCÊ SABIA? -->
+                <div class="bg-gradient-to-br from-wine to-wine-hover text-white rounded-3xl p-5 shadow-md relative overflow-hidden">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider bg-white/15 px-2.5 py-1 rounded-full">
+                            <i data-lucide="lightbulb" class="w-3 h-3 text-amber-300"></i>
+                            <span>Você Sabia? • Conteúdo Diário</span>
+                        </span>
+                        <span class="text-[10px] font-semibold text-white/75">${appState.factIndex + 1}/${DAILY_FACTS.length}</span>
+                    </div>
+
+                    <span class="text-[11px] font-bold text-amber-200 block mt-1">${fact.tag}</span>
+                    <h3 class="text-base font-display font-extrabold leading-snug mt-0.5">${fact.title}</h3>
+                    <p class="text-xs text-white/90 mt-2 leading-relaxed">${fact.text}</p>
+
+                    <div class="mt-3 p-2.5 rounded-2xl bg-black/20 border border-white/10 flex items-center gap-2">
+                        <i data-lucide="shield-alert" class="w-4 h-4 text-amber-300 shrink-0"></i>
+                        <span class="text-[11px] font-semibold text-amber-100">${fact.stat}</span>
+                    </div>
+
+                    <button onclick="nextDailyFact()" class="mt-3 w-full py-2.5 rounded-xl bg-white text-wine font-bold text-xs hover:bg-cream transition flex items-center justify-center gap-1.5 active:scale-[0.99]">
+                        <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                        <span>Ler Próxima Curiosidade</span>
+                    </button>
+                </div>
+
+                <!-- CHECKLIST PREVENTIVO -->
+                <div class="bg-white rounded-3xl p-4 border border-cream-border shadow-sm">
+                    <div class="flex items-center justify-between mb-2.5">
+                        <h3 class="text-sm font-extrabold text-charcoal">Rotina Preventiva de Hoje</h3>
+                        <span class="text-[11px] font-bold text-hydro">${appState.checklist.filter(c => c.done).length}/${appState.checklist.length} feitos</span>
+                    </div>
+                    <div class="space-y-2">
+                        ${appState.checklist.map(item => `
+                        <button onclick="toggleChecklist('${item.id}')" class="w-full p-2.5 rounded-2xl border transition flex items-center gap-3 text-left ${item.done ? 'bg-emerald-50/70 border-emerald-200' : 'bg-cream/55 border-cream-border'}">
+                            <div class="w-5 h-5 rounded-lg flex items-center justify-center shrink-0 ${item.done ? 'bg-emerald-600 text-white' : 'bg-white border border-muted/40'}">
+                                ${item.done ? '<i data-lucide="check" class="w-3.5 h-3.5"></i>' : ''}
+                            </div>
+                            <span class="text-xs font-medium ${item.done ? 'line-through text-muted' : 'text-charcoal'}">${item.label}</span>
+                        </button>
+                        `).join('')}
+                    </div>
+                </div>
+
+                <!-- DICAS PERSONALIZADAS -->
+                <div class="space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="text-sm font-extrabold text-charcoal">Dicas para ${pet.name} (${breed.name})</h3>
+                            <p class="text-[11px] text-muted">Personalizadas por espécie, raça e histórico</p>
+                        </div>
+                        <span class="text-lg">${pet.emoji}</span>
+                    </div>
+
+                    <div class="bg-hydro-light border border-hydro/20 rounded-2xl p-3.5">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-hydro">Protocolo da Raça ${breed.name}</span>
+                        <p class="text-xs text-charcoal font-medium mt-1 leading-relaxed">${breed.recommendation}</p>
+                    </div>
+
+                    ${relevantTips.map(tip => `
+                    <div class="bg-white rounded-2xl p-3.5 border border-cream-border shadow-sm flex items-start gap-3">
+                        <div class="w-9 h-9 rounded-xl bg-cream text-wine flex items-center justify-center shrink-0">
+                            <i data-lucide="${tip.icon}" class="w-4 h-4"></i>
+                        </div>
+                        <div class="flex-1">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-[10px] font-bold text-hydro">${tip.category}</span>
+                                <span class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-wine-tint text-wine">${tip.priorityTag}</span>
+                            </div>
+                            <h4 class="text-xs font-extrabold text-charcoal mt-0.5">${tip.title}</h4>
+                            <p class="text-[11px] text-muted mt-1 leading-relaxed">${tip.desc}</p>
+                        </div>
+                    </div>
+                    `).join('')}
+                </div>
+            </div>
+            `;
+        }
+
+        // =========================================================================
+        // 8. TELA RELATÓRIOS — "INGESTÃO DIÁRIA POR PET" + MÉTRICAS HÍDRICAS (SEM BLE)
+        // =========================================================================
+
+        function renderReportsView() {
+            const isWeek = appState.reportPeriod === 'week';
+            const activePet = getActivePet();
+            const activeGoal = calculateHydrationGoal(activePet).goalMl;
+            const alertsCount = generateSmartAlerts().length;
+
+            // Indicadores individuais de saúde hídrica do pet selecionado no período
+            const periodArr = isWeek ? activePet.weeklyHistory : activePet.monthlyHistory;
+            const dailyAvgMl = Math.round(periodArr.reduce((sum, v) => sum + v, 0) / periodArr.length);
+            const totalPeriodLiters = isWeek
+                ? (periodArr.reduce((sum, v) => sum + v, 0) / 1000).toFixed(1)
+                : ((dailyAvgMl * 30) / 1000).toFixed(1);
+            const daysOnGoal = activePet.weeklyHistory.filter(v => v >= activeGoal * 0.90).length;
+
+            // Dados individuais de hoje para cada pet cadastrado
+            const dailyIntakeList = appState.pets.map(pet => {
+                const { goalMl } = calculateHydrationGoal(pet);
+                const todayPct = Math.round((pet.todayIntakeMl / goalMl) * 100);
+                return { pet, goalMl, todayPct };
+            });
+
+            return `
+            <div class="view-fade space-y-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-lg font-extrabold text-charcoal">Relatórios de Saúde</h2>
+                        <p class="text-xs text-muted">Acompanhamento hídrico & laudo veterinário</p>
+                    </div>
+                    <div class="flex bg-white p-1 rounded-xl border border-cream-border">
+                        <button onclick="setReportPeriod('week')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${isWeek ? 'bg-wine text-white' : 'text-muted'}">Semanal</button>
+                        <button onclick="setReportPeriod('month')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${!isWeek ? 'bg-wine text-white' : 'text-muted'}">Mensal</button>
+                    </div>
+                </div>
+
+                <!-- QUADRO RENOMEADO: INGESTÃO DIÁRIA POR PET (SEM COMPARAÇÃO/RANKING) -->
+                <div class="bg-white rounded-3xl p-4 border border-cream-border shadow-sm space-y-3">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-charcoal">Ingestão diária por pet</h3>
+                        <p class="text-[11px] text-muted">Acompanhamento individual do consumo de hoje</p>
+                    </div>
+
+                    <div class="space-y-3">
+                        ${dailyIntakeList.map(item => {
+                            const barWidth = Math.min(100, item.todayPct);
+                            const barColor = item.todayPct >= 90 ? 'bg-emerald-500' : (item.todayPct >= 65 ? 'bg-hydro-accent' : 'bg-wine');
+                            const textColor = item.todayPct >= 90 ? 'text-emerald-700' : (item.todayPct >= 65 ? 'text-hydro' : 'text-wine');
+
+                            return `
+                            <div class="p-3 rounded-2xl bg-cream/65 border border-cream-border space-y-2">
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="flex items-center gap-2.5">
+                                        <span class="w-9 h-9 rounded-xl ${item.pet.avatarBg} flex items-center justify-center text-lg shrink-0">${item.pet.emoji}</span>
+                                        <div>
+                                            <p class="text-xs font-extrabold text-charcoal">${item.pet.name}</p>
+                                            <p class="text-[11px] text-muted">
+                                                <strong class="text-charcoal">${formatMl(item.pet.todayIntakeMl)} ml</strong> de ${formatMl(item.goalMl)} ml
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <span class="text-xs font-extrabold ${textColor}">${item.todayPct}%</span>
+                                </div>
+                                <div class="w-full h-2.5 bg-white rounded-full overflow-hidden border border-cream-border">
+                                    <div class="h-full ${barColor} rounded-full transition-all duration-500" style="width: ${barWidth}%"></div>
+                                </div>
+                            </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+
+                <!-- INDICADORES ÚTEIS DE SAÚDE HÍDRICA (SEM PRECISÃO BLE) -->
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between px-1">
+                        <span class="text-xs font-extrabold text-charcoal">Resumo de ${activePet.name} (${isWeek ? '7 dias' : '30 dias'})</span>
+                        <span class="text-[11px] text-muted">${activePet.emoji} Pet selecionado</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div class="bg-white rounded-2xl p-3.5 border border-cream-border">
+                            <span class="text-[10px] font-bold text-muted uppercase">Média Diária</span>
+                            <p class="text-xl font-display font-extrabold text-hydro mt-1">${formatMl(dailyAvgMl)} <span class="text-xs font-semibold text-muted">ml</span></p>
+                            <span class="text-[10px] text-muted font-medium">Meta: ${formatMl(activeGoal)} ml/dia</span>
+                        </div>
+                        <div class="bg-white rounded-2xl p-3.5 border border-cream-border">
+                            <span class="text-[10px] font-bold text-muted uppercase">Dias na Meta</span>
+                            <p class="text-xl font-display font-extrabold text-emerald-700 mt-1">${daysOnGoal}<span class="text-xs font-semibold text-muted">/7 dias</span></p>
+                            <span class="text-[10px] text-emerald-700 font-semibold">Última semana</span>
+                        </div>
+                        <div class="bg-white rounded-2xl p-3.5 border border-cream-border">
+                            <span class="text-[10px] font-bold text-muted uppercase">Total do Período</span>
+                            <p class="text-xl font-display font-extrabold text-charcoal mt-1">${totalPeriodLiters} <span class="text-xs font-semibold text-muted">L</span></p>
+                            <span class="text-[10px] text-muted font-medium">${isWeek ? 'Acumulado semanal' : 'Estimativa mensal'}</span>
+                        </div>
+                        <div class="bg-white rounded-2xl p-3.5 border border-cream-border">
+                            <span class="text-[10px] font-bold text-muted uppercase">Alertas Preventivos</span>
+                            <p class="text-xl font-display font-extrabold ${alertsCount > 0 ? 'text-wine' : 'text-emerald-700'} mt-1">${alertsCount}</p>
+                            <span class="text-[10px] ${alertsCount > 0 ? 'text-wine' : 'text-emerald-700'} font-semibold">${alertsCount > 0 ? 'Requer acompanhamento' : 'Tudo sob controle'}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- EXPORTAÇÃO PDF & COMPARTILHAMENTO VETERINÁRIO -->
+                <div class="bg-gradient-to-br from-hydro to-hydro-deep text-white rounded-3xl p-4 shadow-md space-y-3">
+                    <div class="flex items-start gap-3">
+                        <div class="p-2.5 rounded-2xl bg-white/15 shrink-0">
+                            <i data-lucide="stethoscope" class="w-5 h-5 text-white"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-extrabold">Relatório para o Veterinário</h3>
+                            <p class="text-[11px] text-white/85 mt-0.5 leading-relaxed">Exporte um laudo clínico em PDF com ingestão diária, metas individuais e histórico de cada pet ou compartilhe diretamente.</p>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2 pt-1">
+                        <button onclick="openVetReportModal()" class="py-2.5 px-3 rounded-xl bg-white text-hydro font-bold text-xs hover:bg-cream transition flex items-center justify-center gap-1.5">
+                            <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+                            <span>Exportar PDF</span>
+                        </button>
+                        <button onclick="shareVetSummary()" class="py-2.5 px-3 rounded-xl bg-wine text-white font-bold text-xs hover:bg-wine-hover transition flex items-center justify-center gap-1.5">
+                            <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+                            <span>Enviar ao Vet</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            `;
+        }
+
+        // =========================================================================
+        // 9. TELA PERFIL — SOMENTE CONTA, RESUMO PETS, NOTIFICAÇÕES E SMART BOWL
+        //    (REMOVIDA COMPLETAMENTE A SEÇÃO DE ARQUITETURA, FLUXO E BANCO DE DADOS)
+        // =========================================================================
+
+        function renderProfileView() {
+            const n = appState.tutor.notifications;
+            const bowlPct = getBowlPercent();
+            const initials = appState.tutor.name
+                .split(' ')
+                .filter(Boolean)
+                .slice(0, 2)
+                .map(s => s[0].toUpperCase())
+                .join('');
+
+            return `
+            <div class="view-fade space-y-4">
+                <!-- GERENCIAMENTO DA CONTA DO TUTOR -->
+                <div class="bg-white rounded-3xl p-4 border border-cream-border shadow-sm space-y-3">
+                    <div class="flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-3.5 min-w-0">
+                            <div class="w-14 h-14 rounded-2xl bg-wine text-white font-display font-extrabold text-lg flex items-center justify-center shrink-0">
+                                ${initials || 'FP'}
+                            </div>
+                            <div class="min-w-0">
+                                <h2 class="text-base font-extrabold text-charcoal truncate">${appState.tutor.name}</h2>
+                                <p class="text-xs text-muted truncate">${appState.tutor.email}</p>
+                                <p class="text-[11px] font-semibold text-hydro mt-0.5 truncate">🩺 ${appState.tutor.vetName}</p>
+                            </div>
+                        </div>
+                        <button onclick="openEditTutorModal()" class="p-2 rounded-xl bg-cream hover:bg-wine-tint text-charcoal hover:text-wine transition shrink-0" title="Editar Conta">
+                            <i data-lucide="pencil" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- RESUMO / HISTÓRICO DOS PETS NA CONTA -->
+                <div class="bg-white rounded-3xl p-4 border border-cream-border shadow-sm space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-extrabold text-charcoal flex items-center gap-1.5">
+                            <i data-lucide="paw-print" class="w-4 h-4 text-wine"></i>
+                            <span>Histórico dos Pets (${appState.pets.length})</span>
+                        </h3>
+                        <button onclick="switchTab('pets')" class="text-[11px] font-bold text-wine hover:underline">Gerenciar</button>
+                    </div>
+
+                    <div class="space-y-2">
+                        ${appState.pets.map(p => {
+                            const g = calculateHydrationGoal(p);
+                            return `
+                            <div class="flex items-center justify-between p-2.5 rounded-2xl bg-cream/65 border border-cream-border">
+                                <div class="flex items-center gap-2.5">
+                                    <span class="text-lg">${p.emoji}</span>
+                                    <div>
+                                        <p class="text-xs font-extrabold text-charcoal">${p.name}</p>
+                                        <p class="text-[10px] text-muted">${formatMl(p.todayIntakeMl)} ml hoje • Meta ${formatMl(g.goalMl)} ml</p>
+                                    </div>
+                                </div>
+                                <button onclick="openLogsHistoryModal('${p.id}')" class="text-[11px] font-bold text-hydro bg-white px-2.5 py-1 rounded-xl border border-cream-border hover:border-hydro/40 transition">
+                                    Ver registros
+                                </button>
+                            </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+
+                <!-- INTEGRAÇÃO E STATUS DA SMART BOWL -->
+                <div class="bg-white rounded-3xl p-4 border border-cream-border shadow-sm space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-extrabold text-charcoal flex items-center gap-1.5">
+                            <i data-lucide="cpu" class="w-4 h-4 text-hydro"></i>
+                            <span>Minha Smart Bowl</span>
+                        </h3>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Conectada</span>
+                    </div>
+
+                    <div class="bg-cream/70 rounded-2xl p-3 border border-cream-border space-y-1.5 text-xs">
+                        <div class="flex justify-between"><span class="text-muted">Dispositivo:</span><span class="font-bold text-charcoal">${appState.smartBowl.name}</span></div>
+                        <div class="flex justify-between"><span class="text-muted">Nível de Bateria:</span><span class="font-bold text-emerald-700">${appState.smartBowl.battery}%</span></div>
+                        <div class="flex justify-between"><span class="text-muted">Capacidade Total:</span><span class="font-bold text-charcoal">${formatMl(appState.smartBowl.capacityMl)} ml</span></div>
+                        <div class="flex justify-between"><span class="text-muted">Nível Atual:</span><span class="font-bold text-hydro">${bowlPct}% cheia (${formatMl(appState.smartBowl.currentVolumeMl)} ml)</span></div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="calibrateBowl()" class="py-2.5 px-2 rounded-xl border border-hydro text-hydro font-bold text-[11px] hover:bg-hydro-light transition flex items-center justify-center gap-1.5">
+                            <i data-lucide="scale" class="w-3.5 h-3.5"></i>
+                            <span>Calibrar Balança</span>
+                        </button>
+                        <button onclick="refillSmartBowl()" class="py-2.5 px-2 rounded-xl bg-hydro text-white font-bold text-[11px] hover:bg-hydro-deep transition flex items-center justify-center gap-1.5">
+                            <i data-lucide="droplets" class="w-3.5 h-3.5"></i>
+                            <span>Reabastecer 100%</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- CONFIGURAÇÃO DE NOTIFICAÇÕES INTELIGENTES -->
+                <div class="bg-white rounded-3xl p-4 border border-cream-border shadow-sm space-y-3">
+                    <h3 class="text-sm font-extrabold text-charcoal">Notificações Inteligentes</h3>
+
+                    ${[
+                        { key: 'belowGoal', label: 'Abaixo da meta diária', desc: 'Alertar quando o consumo estiver abaixo do ideal' },
+                        { key: 'suddenDrop', label: 'Queda repentina no consumo', desc: 'Comparação automática com os últimos dias' },
+                        { key: 'dehydrationRisk', label: 'Risco de desidratação', desc: 'Aviso preventivo conforme perfil e raça do pet' },
+                        { key: 'friendlyReminders', label: 'Lembretes amigáveis', desc: 'Avisos para renovar a água e higienizar a tigela' }
+                    ].map(item => `
+                    <div class="flex items-center justify-between gap-3 py-1">
+                        <div>
+                            <p class="text-xs font-bold text-charcoal">${item.label}</p>
+                            <p class="text-[10px] text-muted">${item.desc}</p>
+                        </div>
+                        <button onclick="toggleNotification('${item.key}')" class="w-11 h-6 rounded-full transition p-0.5 shrink-0 ${n[item.key] ? 'bg-wine' : 'bg-cream-border'}">
+                            <div class="w-5 h-5 rounded-full bg-white shadow-sm transform transition ${n[item.key] ? 'translate-x-5' : 'translate-x-0'}"></div>
+                        </button>
+                    </div>
+                    `).join('')}
+                </div>
+            </div>
+            `;
+        }
+
+        // =========================================================================
+        // 10. MODAIS INTERATIVOS (REGISTRO MANUAL, PETS, FÓRMULA, TUTOR, LAUDO PDF)
+        // =========================================================================
+
+        function openModal(htmlContent) {
+            const backdrop = document.getElementById('modal-backdrop');
+            const box = document.getElementById('modal-box');
+            box.innerHTML = htmlContent;
+            backdrop.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeModal() {
+            document.getElementById('modal-backdrop').classList.add('hidden');
+        }
+
+        document.getElementById('modal-backdrop').addEventListener('click', (e) => {
+            if (e.target.id === 'modal-backdrop') closeModal();
+        });
+
+        // MODAL 1: REGISTRO MANUAL DE ÁGUA FORA DA SMART BOWL
+        function openManualWaterModal(presetPetId = null) {
+            const targetPetId = presetPetId || getActivePet().id;
+
+            openModal(`
+                <div class="p-5 space-y-4">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-9 h-9 rounded-xl bg-hydro-light text-hydro flex items-center justify-center shrink-0">
+                                <i data-lucide="droplet" class="w-4 h-4"></i>
+                            </span>
+                            <div>
+                                <h3 class="text-sm font-extrabold text-charcoal">Registrar água fora da Smart Bowl</h3>
+                                <p class="text-[11px] text-muted">Adicione água bebida em passeios ou outros potes</p>
+                            </div>
+                        </div>
+                        <button onclick="closeModal()" class="p-1.5 rounded-xl bg-white border border-cream-border text-muted hover:text-charcoal">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <form onsubmit="submitManualWater(event)" class="space-y-3.5">
+                        <div>
+                            <label class="text-[11px] font-bold text-charcoal block mb-1.5">1. Escolha o pet</label>
+                            <select id="manual-pet-select" class="w-full p-3 rounded-2xl bg-white border border-cream-border text-xs font-bold text-charcoal focus:outline-none focus:border-hydro">
+                                ${appState.pets.map(p => `
+                                    <option value="${p.id}" ${p.id === targetPetId ? 'selected' : ''}>
+                                        ${p.emoji} ${p.name} (${getBreed(p.breedId).name})
+                                    </option>
+                                `).join('')}
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="text-[11px] font-bold text-charcoal block mb-1.5">2. Atalhos rápidos</label>
+                            <div class="grid grid-cols-4 gap-2">
+                                ${[30, 50, 100, 150].map(vol => `
+                                    <button type="button" onclick="setManualAmount(${vol})" class="manual-preset-btn py-2.5 rounded-xl bg-white border border-cream-border hover:border-hydro hover:bg-hydro-light font-extrabold text-xs text-hydro transition active:scale-95">
+                                        +${vol} ml
+                                    </button>
+                                `).join('')}
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="text-[11px] font-bold text-charcoal block mb-1.5">3. Quantidade em ml (ou valor personalizado)</label>
+                            <div class="relative">
+                                <input
+                                    type="number"
+                                    id="manual-amount-input"
+                                    min="5"
+                                    max="2000"
+                                    step="5"
+                                    value="50"
+                                    required
+                                    class="w-full px-3.5 py-3 pr-12 rounded-2xl bg-white border border-cream-border text-sm font-extrabold text-charcoal focus:outline-none focus:border-wine"
+                                >
+                                <span class="absolute right-4 top-3.5 text-xs font-bold text-muted">ml</span>
+                            </div>
+                        </div>
+
+                        <button type="submit" class="w-full py-3 rounded-2xl bg-wine text-white font-bold text-xs shadow-md hover:bg-wine-hover transition flex items-center justify-center gap-2 active:scale-[0.99]">
+                            <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                            <span>Salvar Registro de Água</span>
+                        </button>
+                    </form>
+                </div>
+            `);
+        }
+
+        function setManualAmount(vol) {
+            const input = document.getElementById('manual-amount-input');
+            if (input) input.value = vol;
+        }
+
+        function submitManualWater(e) {
+            e.preventDefault();
+            const petId = document.getElementById('manual-pet-select').value;
+            const amountMl = parseInt(document.getElementById('manual-amount-input').value, 10);
+
+            if (!amountMl || amountMl <= 0) return;
+
+            const pet = appState.pets.find(p => p.id === petId);
+            if (!pet) return;
+
+            pet.todayIntakeMl += amountMl;
+            pet.weeklyHistory[pet.weeklyHistory.length - 1] = pet.todayIntakeMl;
+
+            const now = new Date();
+            const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+            pet.logs.unshift({
+                id: 'log-' + Date.now(),
+                petId: pet.id,
+                amount: amountMl,
+                time: timeStr,
+                relative: 'Agora mesmo',
+                method: 'Fora da Smart Bowl'
+            });
+
+            appState.selectedPetId = pet.id;
+            saveState();
+            closeModal();
+            renderCurrentView();
+
+            showToast(
+                `+${amountMl} ml registrados para ${pet.name}`,
+                'Consumo manual adicionado à linha do tempo e metas atualizadas.',
+                'hydro'
+            );
+        }
+
+        // MODAL 2: CADASTRO / EDIÇÃO DE PET
+        function openPetFormModal(editPetId = null) {
+            const editingPet = editPetId ? appState.pets.find(p => p.id === editPetId) : null;
+            const defaultSpecies = editingPet ? editingPet.species : 'dog';
+            const availableBreeds = BREEDS_DB.filter(b => b.species === defaultSpecies);
+
+            openModal(`
+                <div class="p-5 overflow-y-auto no-scrollbar space-y-3.5">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-base font-extrabold text-charcoal">${editingPet ? `Editar ${editingPet.name}` : 'Cadastrar Novo Pet'}</h3>
+                        <button onclick="closeModal()" class="p-1.5 rounded-xl bg-white border border-cream-border text-muted">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <form id="pet-form" onsubmit="savePetForm(event, '${editPetId || ''}')" class="space-y-3">
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="text-[11px] font-bold text-muted block mb-1">Nome do Pet *</label>
+                                <input type="text" id="f-name" required value="${editingPet ? editingPet.name : ''}" placeholder="Ex: Luna" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-semibold">
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-muted block mb-1">Espécie *</label>
+                                <select id="f-species" onchange="onFormSpeciesChange()" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-semibold">
+                                    <option value="dog" ${defaultSpecies === 'dog' ? 'selected' : ''}>🐕 Cão</option>
+                                    <option value="cat" ${defaultSpecies === 'cat' ? 'selected' : ''}>🐈 Gato</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="text-[11px] font-bold text-muted block mb-1">Raça *</label>
+                            <select id="f-breed" onchange="updateFormGoalPreview()" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-semibold">
+                                ${availableBreeds.map(b => `
+                                    <option value="${b.id}" ${editingPet && editingPet.breedId === b.id ? 'selected' : ''}>${b.name} (Risco: ${b.renalRisk})</option>
+                                `).join('')}
+                            </select>
+                        </div>
+
+                        <div class="grid grid-cols-3 gap-2">
+                            <div>
+                                <label class="text-[11px] font-bold text-muted block mb-1">Peso (kg) *</label>
+                                <input type="number" step="0.1" min="0.5" max="90" id="f-weight" required value="${editingPet ? editingPet.weight : 10}" oninput="updateFormGoalPreview()" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-semibold">
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-muted block mb-1">Idade (anos)</label>
+                                <input type="number" min="0" max="25" id="f-age" required value="${editingPet ? editingPet.age : 2}" oninput="updateFormGoalPreview()" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-semibold">
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-muted block mb-1">Sexo</label>
+                                <select id="f-sex" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-semibold">
+                                    <option value="Macho" ${editingPet && editingPet.sex === 'Macho' ? 'selected' : ''}>Macho</option>
+                                    <option value="Fêmea" ${editingPet && editingPet.sex === 'Fêmea' ? 'selected' : ''}>Fêmea</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="text-[11px] font-bold text-muted block mb-1">Nível de Atividade</label>
+                                <select id="f-activity" onchange="updateFormGoalPreview()" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-semibold">
+                                    <option value="low" ${editingPet && editingPet.activity === 'low' ? 'selected' : ''}>Baixo</option>
+                                    <option value="moderate" ${!editingPet || editingPet.activity === 'moderate' ? 'selected' : ''}>Moderado</option>
+                                    <option value="high" ${editingPet && editingPet.activity === 'high' ? 'selected' : ''}>Alto</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-muted block mb-1">Alimentação</label>
+                                <select id="f-food" onchange="updateFormGoalPreview()" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-semibold">
+                                    <option value="dry" ${!editingPet || editingPet.foodType === 'dry' ? 'selected' : ''}>Ração Seca</option>
+                                    <option value="mixed" ${editingPet && editingPet.foodType === 'mixed' ? 'selected' : ''}>Mista</option>
+                                    <option value="wet" ${editingPet && editingPet.foodType === 'wet' ? 'selected' : ''}>Úmida</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="text-[11px] font-bold text-muted block mb-1">Tag BLE Coleira *</label>
+                                <input type="text" id="f-ble" required value="${editingPet ? editingPet.bleTag : 'BLE-FP-' + Math.floor(100 + Math.random()*899)}" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-mono font-bold text-hydro">
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-muted block mb-1">Avatar / Foto</label>
+                                <select id="f-emoji" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-semibold">
+                                    <option value="🐕" ${editingPet && editingPet.emoji === '🐕' ? 'selected' : ''}>🐕 Cão Dourado</option>
+                                    <option value="🐶" ${editingPet && editingPet.emoji === '🐶' ? 'selected' : ''}>🐶 Cachorrinho</option>
+                                    <option value="🐩" ${editingPet && editingPet.emoji === '🐩' ? 'selected' : ''}>🐩 Peludo</option>
+                                    <option value="🐈" ${editingPet && editingPet.emoji === '🐈' ? 'selected' : ''}>🐈 Gato</option>
+                                    <option value="🐈‍⬛" ${editingPet && editingPet.emoji === '🐈‍⬛' ? 'selected' : ''}>🐈‍⬛ Gato Preto</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="p-3 rounded-2xl bg-wine-tint border border-wine/20 flex items-center justify-between">
+                            <div>
+                                <span class="text-[10px] font-bold uppercase text-wine">Meta Diária Inteligente</span>
+                                <p class="text-[11px] text-charcoal/80">Peso, raça, idade, atividade e dieta</p>
+                            </div>
+                            <span id="preview-ml-value" class="text-lg font-display font-extrabold text-wine">-- ml</span>
+                        </div>
+
+                        <button type="submit" class="w-full py-3 rounded-2xl bg-wine text-white font-bold text-xs shadow-md hover:bg-wine-hover transition">
+                            ${editingPet ? 'Salvar Alterações' : 'Cadastrar Pet & Parear Tag BLE'}
+                        </button>
+                    </form>
+                </div>
+            `);
+            updateFormGoalPreview();
+        }
+
+        function onFormSpeciesChange() {
+            const species = document.getElementById('f-species').value;
+            const breedSelect = document.getElementById('f-breed');
+            const emojiSelect = document.getElementById('f-emoji');
+            const breeds = BREEDS_DB.filter(b => b.species === species);
+
+            breedSelect.innerHTML = breeds.map(b => `<option value="${b.id}">${b.name} (Risco: ${b.renalRisk})</option>`).join('');
+            emojiSelect.value = species === 'cat' ? '🐈' : '🐕';
+            updateFormGoalPreview();
+        }
+
+        function updateFormGoalPreview() {
+            const tempPet = {
+                species: document.getElementById('f-species').value,
+                breedId: document.getElementById('f-breed').value,
+                weight: parseFloat(document.getElementById('f-weight').value) || 5,
+                age: parseInt(document.getElementById('f-age').value, 10) || 2,
+                activity: document.getElementById('f-activity').value,
+                foodType: document.getElementById('f-food').value
+            };
+            const calc = calculateHydrationGoal(tempPet);
+            const el = document.getElementById('preview-ml-value');
+            if (el) el.textContent = `${formatMl(calc.goalMl)} ml`;
+        }
+
+        function savePetForm(e, editPetId) {
+            e.preventDefault();
+            const petData = {
+                name: document.getElementById('f-name').value.trim(),
+                species: document.getElementById('f-species').value,
+                breedId: document.getElementById('f-breed').value,
+                weight: parseFloat(document.getElementById('f-weight').value),
+                age: parseInt(document.getElementById('f-age').value, 10),
+                sex: document.getElementById('f-sex').value,
+                activity: document.getElementById('f-activity').value,
+                foodType: document.getElementById('f-food').value,
+                bleTag: document.getElementById('f-ble').value.trim(),
+                emoji: document.getElementById('f-emoji').value
+            };
+
+            if (editPetId) {
+                const idx = appState.pets.findIndex(p => p.id === editPetId);
+                if (idx !== -1) {
+                    appState.pets[idx] = { ...appState.pets[idx], ...petData };
+                    showToast('Perfil atualizado!', `Meta de ${petData.name} recalculada com sucesso.`, 'success');
+                }
+            } else {
+                const goal = calculateHydrationGoal(petData).goalMl;
+                const initialToday = Math.round(goal * 0.45);
+                const newPet = {
+                    id: 'pet-' + Date.now(),
+                    ...petData,
+                    avatarBg: petData.species === 'cat' ? 'bg-wine-tint text-wine' : 'bg-hydro-light text-hydro',
+                    todayIntakeMl: initialToday,
+                    weeklyHistory: [goal, Math.round(goal * 0.95), Math.round(goal * 1.04), goal, Math.round(goal * 0.92), Math.round(goal * 0.98), initialToday],
+                    monthlyHistory: [goal, Math.round(goal * 0.96), Math.round(goal * 1.02), Math.round(goal * 0.94)],
+                    logs: [
+                        { id: 'l-' + Date.now(), amount: initialToday, time: 'Hoje', relative: 'Sincronização inicial', method: 'Smart Bowl (BLE)' }
+                    ]
+                };
+                appState.pets.push(newPet);
+                appState.selectedPetId = newPet.id;
+                showToast('Pet cadastrado!', `${newPet.name} vinculado à Smart Bowl (${newPet.bleTag}).`, 'success');
+            }
+
+            saveState();
+            closeModal();
+            renderCurrentView();
+        }
+
+        // MODAL 3: FÓRMULA DA META INTELIGENTE (SEM TEMPERATURA)
+        function openFormulaModal(petId) {
+            const pet = appState.pets.find(p => p.id === petId);
+            const g = calculateHydrationGoal(pet);
+            openModal(`
+                <div class="p-5 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-extrabold text-charcoal">Cálculo da Meta Inteligente</h3>
+                        <button onclick="closeModal()" class="p-1.5 rounded-xl bg-white border border-cream-border text-muted"><i data-lucide="x" class="w-4 h-4"></i></button>
+                    </div>
+                    <p class="text-xs text-muted">A meta diária de <strong>${pet.name}</strong> é calculada automaticamente com base nas características cadastradas:</p>
+                    <div class="bg-white rounded-2xl p-3.5 border border-cream-border space-y-2 text-xs">
+                        <div class="flex justify-between"><span class="text-muted">Peso Corporal:</span><span class="font-bold">${pet.weight} kg</span></div>
+                        <div class="flex justify-between"><span class="text-muted">Base (${g.breedName}):</span><span class="font-bold">${g.basePerKg} ml/kg</span></div>
+                        <div class="flex justify-between"><span class="text-muted">Fator Predisposição Raça:</span><span class="font-bold text-wine">${g.breedFactor}x</span></div>
+                        <div class="flex justify-between"><span class="text-muted">Faixa Etária:</span><span class="font-bold">${g.ageLabel}</span></div>
+                        <div class="flex justify-between"><span class="text-muted">Nível de Atividade:</span><span class="font-bold">${g.actInfo.label}</span></div>
+                        <div class="flex justify-between"><span class="text-muted">Tipo de Alimentação:</span><span class="font-bold">${g.foodInfo.label}</span></div>
+                        <div class="pt-2 border-t border-cream-border flex justify-between text-sm font-extrabold text-wine">
+                            <span>Meta Diária Calculada:</span>
+                            <span>${formatMl(g.goalMl)} ml</span>
+                        </div>
+                    </div>
+                </div>
+            `);
+        }
+
+        // MODAL 4: HISTÓRICO DE REGISTROS DO PET
+        function openLogsHistoryModal(petId) {
+            const pet = appState.pets.find(p => p.id === petId);
+            openModal(`
+                <div class="p-5 space-y-3 max-h-[80vh] overflow-y-auto no-scrollbar">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="text-sm font-extrabold text-charcoal">Histórico de Ingestão • ${pet.name}</h3>
+                            <p class="text-[11px] text-muted">Registros da Smart Bowl e entradas manuais</p>
+                        </div>
+                        <button onclick="closeModal()" class="p-1.5 rounded-xl bg-white border border-cream-border text-muted"><i data-lucide="x" class="w-4 h-4"></i></button>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[11px] text-muted">${pet.logs.length} registro(s)</span>
+                        <button onclick="clearPetHistory('${pet.id}')" ${pet.logs.length === 0 ? 'disabled' : ''} class="text-[11px] font-bold text-wine px-3 py-2 rounded-xl border border-wine/25 bg-wine-tint disabled:opacity-40 disabled:cursor-not-allowed">
+                            <i data-lucide="trash-2" class="w-3 h-3 inline-block mr-1"></i>Limpar histórico
+                        </button>
+                    </div>
+                    <div class="space-y-2">
+                        ${pet.logs.length ? pet.logs.map(l => `
+                            <div class="bg-white p-3 rounded-2xl border border-cream-border flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2.5">
+                                    <span class="w-8 h-8 rounded-xl bg-hydro-light text-hydro flex items-center justify-center text-xs">💧</span>
+                                    <div>
+                                        <p class="text-xs font-extrabold text-charcoal">+${l.amount} ml</p>
+                                        <p class="text-[10px] text-muted">${l.time} • ${l.relative}</p>
+                                    </div>
+                                </div>
+                                <span class="text-[10px] font-semibold bg-cream px-2 py-0.5 rounded-md text-muted">${l.method}</span>
+                            </div>
+                        `).join('') : '<div class="p-5 text-center text-xs text-muted bg-white rounded-2xl border border-cream-border">Nenhum registro de hidratação.</div>'}
+                    </div>
+                </div>
+            `);
+        }
+
+        function clearPetHistory(petId) {
+            const pet = appState.pets.find(p => p.id === petId);
+            if (!pet) return;
+            if (!pet.logs || pet.logs.length === 0) return;
+            if (!window.confirm(`Deseja apagar todo o histórico de hidratação de ${pet.name}? Essa ação não altera a meta nem o consumo diário informado pelo ESP32.`)) return;
+            pet.logs = [];
+            saveState();
+            openLogsHistoryModal(petId);
+            showToast('Histórico limpo', `Os registros de ${pet.name} foram apagados.`, 'check-circle');
+        }
+
+        // MODAL 5: CENTRAL DE ALERTAS INTELIGENTES
+        function markSmartAlertAsRead(alertId) {
+            if (!Array.isArray(appState.readSmartAlertIds)) {
+                appState.readSmartAlertIds = [];
+            }
+
+            if (!appState.readSmartAlertIds.includes(alertId)) {
+                appState.readSmartAlertIds.push(alertId);
+                saveState();
+            }
+
+            // Atualiza o cartão e o contador do sino imediatamente.
+            openAlertsModal();
+        }
+
+        function openAlertsModal() {
+            const alerts = generateSmartAlerts();
+            openModal(`
+                <div class="p-5 space-y-3 overflow-y-auto no-scrollbar">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-extrabold text-charcoal">Alertas Inteligentes</h3>
+                        <button onclick="closeModal()" class="p-1.5 rounded-xl bg-white border border-cream-border text-muted"><i data-lucide="x" class="w-4 h-4"></i></button>
+                    </div>
+                    ${alerts.length === 0 ? `
+                        <div class="p-6 text-center bg-white rounded-2xl border border-cream-border">
+                            <p class="text-2xl mb-1">🎉</p>
+                            <p class="text-xs font-bold text-charcoal">Tudo excelente por aqui!</p>
+                            <p class="text-[11px] text-muted mt-1">Todos os pets estão dentro da faixa segura de hidratação.</p>
+                        </div>
+                    ` : alerts.map(a => `
+                        <button type="button"
+                            onclick="markSmartAlertAsRead('${a.id}')"
+                            class="w-full text-left bg-white p-3.5 rounded-2xl border ${a.read ? 'border-cream-border opacity-60' : (a.severity === 'high' ? 'border-wine/40' : 'border-cream-border')} space-y-1.5 transition hover:bg-cream-light focus:outline-none focus:ring-2 focus:ring-wine/30">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${a.severity === 'high' ? 'bg-wine text-white' : 'bg-amber-100 text-amber-800'}">
+                                    ${a.severity === 'high' ? 'Atenção Preventiva' : 'Lembrete de Meta'}
+                                </span>
+                                <span class="text-[10px] font-bold text-muted">${a.petName}</span>
+                            </div>
+                            <p class="text-xs font-extrabold text-charcoal">${a.title}</p>
+                            <p class="text-[11px] text-muted leading-snug">${a.message}</p>
+                            <div class="flex justify-end pt-1">
+                                <span class="text-[10px] font-bold ${a.read ? 'text-muted' : 'text-wine'}">${a.read ? '✓ Lida' : 'Marcar como lida'}</span>
+                            </div>
+                        </button>
+                    `).join('')}
+                </div>
+            `);
+        }
+
+        // MODAL 6: EDITAR CONTA DO TUTOR
+        function openEditTutorModal() {
+            openModal(`
+                <div class="p-5 space-y-3.5">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-extrabold text-charcoal">Gerenciar Conta do Tutor</h3>
+                        <button onclick="closeModal()" class="p-1.5 rounded-xl bg-white border border-cream-border text-muted"><i data-lucide="x" class="w-4 h-4"></i></button>
+                    </div>
+                    <form onsubmit="saveTutorProfile(event)" class="space-y-3">
+                        <div>
+                            <label class="text-[11px] font-bold text-muted block mb-1">Nome Completo</label>
+                            <input type="text" id="t-name" required value="${appState.tutor.name}" class="w-full px-3 py-2.5 rounded-xl bg-white border border-cream-border text-xs font-semibold">
+                        </div>
+                        <div>
+                            <label class="text-[11px] font-bold text-muted block mb-1">E-mail</label>
+                            <input type="email" id="t-email" required value="${appState.tutor.email}" class="w-full px-3 py-2.5 rounded-xl bg-white border border-cream-border text-xs font-semibold">
+                        </div>
+                        <div>
+                            <label class="text-[11px] font-bold text-muted block mb-1">Veterinário de Referência</label>
+                            <input type="text" id="t-vet" value="${appState.tutor.vetName}" class="w-full px-3 py-2.5 rounded-xl bg-white border border-cream-border text-xs font-semibold">
+                        </div>
+                        <button type="submit" class="w-full py-3 rounded-2xl bg-wine text-white font-bold text-xs hover:bg-wine-hover transition">
+                            Salvar Dados da Conta
+                        </button>
+                    </form>
+                </div>
+            `);
+        }
+
+        function saveTutorProfile(e) {
+            e.preventDefault();
+            appState.tutor.name = document.getElementById('t-name').value.trim();
+            appState.tutor.email = document.getElementById('t-email').value.trim();
+            appState.tutor.vetName = document.getElementById('t-vet').value.trim();
+            saveState();
+            closeModal();
+            renderCurrentView();
+            showToast('Conta atualizada!', 'Seus dados de tutor foram salvos.', 'success');
+        }
+
+        // MODAL 7: RELATÓRIO VETERINÁRIO & EXPORTAÇÃO EM PDF
+        function openVetReportModal() {
+            const todayStr = new Date().toLocaleDateString('pt-BR');
+            openModal(`
+                <div class="p-5 overflow-y-auto no-scrollbar space-y-4">
+                    <div class="flex items-center justify-between no-print">
+                        <h3 class="text-sm font-extrabold text-charcoal">Boletim Veterinário FourPets</h3>
+                        <button onclick="closeModal()" class="p-1.5 rounded-xl bg-white border border-cream-border text-muted"><i data-lucide="x" class="w-4 h-4"></i></button>
+                    </div>
+
+                    <div id="vet-print-area" class="bg-white p-4 rounded-2xl border border-cream-border space-y-3 text-xs">
+                        <div class="border-b border-cream-border pb-2.5 flex items-center justify-between">
+                            <div>
+                                <p class="font-display font-extrabold text-wine text-base">FourPets • Relatório Hídrico</p>
+                                <p class="text-[10px] text-muted">Tutor(a): ${appState.tutor.name} • Data: ${todayStr}</p>
+                            </div>
+                            <span class="text-[10px] font-bold bg-cream px-2 py-1 rounded text-hydro">Smart Bowl</span>
+                        </div>
+
+                        <p class="text-[11px] text-muted"><strong>Veterinário:</strong> ${appState.tutor.vetName}</p>
+
+                        <div class="space-y-2.5">
+                            ${appState.pets.map(p => {
+                                const b = getBreed(p.breedId);
+                                const g = calculateHydrationGoal(p);
+                                const avg = Math.round(p.weeklyHistory.reduce((a, c) => a + c, 0) / p.weeklyHistory.length);
+                                const pct = Math.round((p.todayIntakeMl / g.goalMl) * 100);
+                                return `
+                                <div class="p-3 rounded-xl bg-cream/55 border border-cream-border space-y-1">
+                                    <div class="flex justify-between font-extrabold text-charcoal">
+                                        <span>${p.emoji} ${p.name} (${b.name})</span>
+                                        <span>${p.weight} kg • ${p.age} anos</span>
+                                    </div>
+                                    <p class="text-[11px]">Hoje: <strong>${formatMl(p.todayIntakeMl)} ml</strong> (${pct}% da meta de ${formatMl(g.goalMl)} ml)</p>
+                                    <p class="text-[11px]">Média Semanal: <strong>${formatMl(avg)} ml/dia</strong></p>
+                                    <p class="text-[10px] text-muted">Predisposição: ${b.predisposition}</p>
+                                </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2 no-print">
+                        <button onclick="window.print()" class="py-2.5 rounded-xl bg-wine text-white font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-wine-hover transition">
+                            <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                            <span>Salvar PDF</span>
+                        </button>
+                        <button onclick="shareVetSummary()" class="py-2.5 rounded-xl bg-hydro text-white font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-hydro-deep transition">
+                            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                            <span>Copiar Resumo</span>
+                        </button>
+                    </div>
+                </div>
+            `);
+        }
+
+        function shareVetSummary() {
+            const lines = appState.pets.map(p => {
+                const g = calculateHydrationGoal(p);
+                return `• ${p.name} (${getBreed(p.breedId).name}): Hoje ${formatMl(p.todayIntakeMl)} ml / Meta ${formatMl(g.goalMl)} ml`;
+            }).join('\n');
+
+            const text = `Relatório FourPets Smart Bowl:\n${lines}\n\nVeterinário: ${appState.tutor.vetName || 'Não informado'}`;
+            const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+
+            // Abre o WhatsApp com o resumo preenchido; o usuário escolhe o contato e confirma o envio.
+            const whatsappWindow = window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+
+            if (!whatsappWindow) {
+                // Alternativa caso o navegador bloqueie a nova janela.
+                window.location.href = whatsappUrl;
+            }
+        }
+
+        // =========================================================================
+        // 11. AÇÕES INTERATIVAS AUXILIARES
+        // =========================================================================
+
+        function refillSmartBowl() {
+            appState.smartBowl.currentVolumeMl = appState.smartBowl.capacityMl;
+            saveState();
+            renderCurrentView();
+            showToast(
+                'Smart Bowl reabastecida!',
+                `Tigela marcada como 100% cheia (${formatMl(appState.smartBowl.capacityMl)} ml).`,
+                'hydro'
+            );
+        }
+
+        function setHistoryPeriod(period) {
+            appState.historyPeriod = period;
+            saveState();
+            renderCurrentView();
+        }
+
+        function setReportPeriod(period) {
+            appState.reportPeriod = period;
+            saveState();
+            renderCurrentView();
+        }
+
+        function setBreedFilter(species) {
+            appState.breedFilterSpecies = species;
+            renderCurrentView();
+        }
+
+        function updateBreedSearch(val) {
+            appState.breedSearch = val;
+            renderCurrentView();
+        }
+
+        function nextDailyFact() {
+            appState.factIndex = (appState.factIndex + 1) % DAILY_FACTS.length;
+            saveState();
+            renderCurrentView();
+        }
+
+        function toggleChecklist(id) {
+            const item = appState.checklist.find(c => c.id === id);
+            if (item) {
+                item.done = !item.done;
+                saveState();
+                renderCurrentView();
+            }
+        }
+
+        function toggleNotification(key) {
+            appState.tutor.notifications[key] = !appState.tutor.notifications[key];
+            saveState();
+            renderCurrentView();
+        }
+
+        function calibrateBowl() {
+            showToast('Balança calibrada (Tara 0.0g)', 'Smart Bowl pronta para medições precisas.', 'success');
+        }
+
+
+        // =========================================================================
+        // 12. INTEGRAÇÃO REAL COM SMART BOWL / EMQX CLOUD
+        // Mantém o layout FourPets e recebe os dados publicados pelo ESP32.
+        // =========================================================================
+
+        const MQTT_CONFIG_KEY = 'fourpets_smartbowl_mqtt_config_v1';
+        const MQTT_DEFAULTS = {
+            host: 'z6161968.aka.us-east-1.emqxsl.com',
+            port: '8084',
+            path: '/mqtt',
+            device: 'bitdoglab-v6-01',
+            user: 'smartbowl_scada'
+        };
+        let fourPetsMqttClient = null;
+        let fourPetsMqttConfig = { ...MQTT_DEFAULTS, password: '' };
+        let mqttLastPacketAt = 0;
+
+        function loadMqttConfig() {
+            try {
+                const saved = JSON.parse(localStorage.getItem(MQTT_CONFIG_KEY) || 'null');
+                if (saved) fourPetsMqttConfig = { ...fourPetsMqttConfig, ...saved };
+            } catch (e) {
+                console.warn('Configuração MQTT inválida; usando valores padrão.', e);
+            }
+        }
+
+        function mqttBaseTopic() {
+            return `bitdoglab/${fourPetsMqttConfig.device}`;
+        }
+
+        function openMqttSettings() {
+            const c = fourPetsMqttConfig;
+            openModal(`
+                <div class="p-5 space-y-4">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="text-sm font-extrabold text-charcoal">Conexão Smart Bowl</h3>
+                            <p class="text-[11px] text-muted">Comunicação com ESP32 via EMQX Cloud</p>
+                        </div>
+                        <button onclick="closeModal()" class="p-1.5 rounded-xl bg-white border border-cream-border text-muted">
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    <div class="rounded-2xl bg-hydro-light border border-hydro/15 p-3 text-[11px] text-hydro">
+                        <b id="mqtt-modal-state">Status: ${fourPetsMqttClient && fourPetsMqttClient.connected ? 'Conectado' : 'Desconectado'}</b>
+                        <p class="mt-1">O ESP32 continua publicando em /status, /telemetry e /event.</p>
+                    </div>
+                    <form onsubmit="saveMqttSettings(event)" class="space-y-3">
+                        <div>
+                            <label class="text-[11px] font-bold text-muted block mb-1">Endpoint WSS</label>
+                            <input id="fp-mqtt-host" required value="${escapeHtml(c.host)}" placeholder="xxxxxxxx.emqxsl.com" class="w-full px-3 py-2.5 rounded-xl bg-white border border-cream-border text-xs">
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <label class="text-[11px] font-bold text-muted block mb-1">Porta</label>
+                                <input id="fp-mqtt-port" required value="${escapeHtml(c.port)}" class="w-full px-3 py-2.5 rounded-xl bg-white border border-cream-border text-xs">
+                            </div>
+                            <div>
+                                <label class="text-[11px] font-bold text-muted block mb-1">Path</label>
+                                <input id="fp-mqtt-path" required value="${escapeHtml(c.path)}" class="w-full px-3 py-2.5 rounded-xl bg-white border border-cream-border text-xs">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="text-[11px] font-bold text-muted block mb-1">Device ID</label>
+                            <input id="fp-mqtt-device" required value="${escapeHtml(c.device)}" class="w-full px-3 py-2.5 rounded-xl bg-white border border-cream-border text-xs">
+                        </div>
+                        <div>
+                            <label class="text-[11px] font-bold text-muted block mb-1">Usuário MQTT</label>
+                            <input id="fp-mqtt-user" required value="${escapeHtml(c.user)}" autocomplete="username" class="w-full px-3 py-2.5 rounded-xl bg-white border border-cream-border text-xs">
+                        </div>
+                        <div>
+                            <label class="text-[11px] font-bold text-muted block mb-1">Senha MQTT</label>
+                            <input id="fp-mqtt-password" type="password" required value="${escapeHtml(c.password || '')}" autocomplete="current-password" class="w-full px-3 py-2.5 rounded-xl bg-white border border-cream-border text-xs">
+                        </div>
+                        <label class="flex items-start gap-2 text-[10px] text-muted">
+                            <input id="fp-mqtt-remember" type="checkbox" class="mt-0.5">
+                            <span>Salvar endpoint e usuário neste navegador. A senha não será gravada permanentemente.</span>
+                        </label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button type="submit" class="py-3 rounded-2xl bg-wine text-white font-bold text-xs">Salvar e conectar</button>
+                            <button type="button" onclick="disconnectFourPetsMqtt()" class="py-3 rounded-2xl bg-cream-dark text-charcoal font-bold text-xs">Desconectar</button>
+                        </div>
+                    </form>
+                    <p class="text-[10px] text-muted leading-relaxed">Use credenciais MQTT com permissões restritas aos tópicos deste dispositivo. Para produção, recomendamos intermediar a conexão por um serviço seguro, sem expor credenciais no navegador.</p>
+                </div>
+            `);
+            const remember = document.getElementById('fp-mqtt-remember');
+            if (remember) remember.checked = !!localStorage.getItem(MQTT_CONFIG_KEY);
+        }
+
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, ch => ({
+                '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+            }[ch]));
+        }
+
+        function saveMqttSettings(event) {
+            event.preventDefault();
+            fourPetsMqttConfig = {
+                host: document.getElementById('fp-mqtt-host').value.trim(),
+                port: document.getElementById('fp-mqtt-port').value.trim(),
+                path: document.getElementById('fp-mqtt-path').value.trim(),
+                device: document.getElementById('fp-mqtt-device').value.trim(),
+                user: document.getElementById('fp-mqtt-user').value.trim(),
+                password: document.getElementById('fp-mqtt-password').value
+            };
+            if (document.getElementById('fp-mqtt-remember').checked) {
+                localStorage.setItem(MQTT_CONFIG_KEY, JSON.stringify({
+                    host: fourPetsMqttConfig.host,
+                    port: fourPetsMqttConfig.port,
+                    path: fourPetsMqttConfig.path,
+                    device: fourPetsMqttConfig.device,
+                    user: fourPetsMqttConfig.user
+                }));
+            } else {
+                localStorage.removeItem(MQTT_CONFIG_KEY);
+            }
+            closeModal();
+            connectFourPetsMqtt();
+        }
+
+        function setFourPetsMqttStatus(connected) {
+            const dot = document.getElementById('mqtt-indicator');
+            if (dot) {
+                dot.classList.toggle('bg-emerald-500', !!connected);
+                dot.classList.toggle('bg-red-500', !connected);
+            }
+            const modalState = document.getElementById('mqtt-modal-state');
+            if (modalState) modalState.textContent = 'Status: ' + (connected ? 'Conectado' : 'Desconectado');
+        }
+
+        function connectFourPetsMqtt() {
+            if (typeof mqtt === 'undefined') {
+                showToast('Biblioteca MQTT indisponível', 'Verifique a conexão com a internet e recarregue o aplicativo.', 'error');
+                return;
+            }
+            if (!fourPetsMqttConfig.host || !fourPetsMqttConfig.user || !fourPetsMqttConfig.password) {
+                openMqttSettings();
+                showToast('Configure a conexão', 'Informe a senha MQTT para conectar à Smart Bowl.', 'hydro');
+                return;
+            }
+            if (fourPetsMqttClient) {
+                try { fourPetsMqttClient.end(true); } catch (e) {}
+            }
+            const path = fourPetsMqttConfig.path.startsWith('/') ? fourPetsMqttConfig.path : '/' + fourPetsMqttConfig.path;
+            const url = `wss://${fourPetsMqttConfig.host}:${fourPetsMqttConfig.port}${path}`;
+            setFourPetsMqttStatus(false);
+            fourPetsMqttClient = mqtt.connect(url, {
+                username: fourPetsMqttConfig.user,
+                password: fourPetsMqttConfig.password,
+                clientId: 'fourpets-' + Math.random().toString(16).slice(2),
+                clean: true,
+                connectTimeout: 10000,
+                reconnectPeriod: 3000,
+                keepalive: 30
+            });
+            fourPetsMqttClient.on('connect', () => {
+                setFourPetsMqttStatus(true);
+                const b = mqttBaseTopic();
+                fourPetsMqttClient.subscribe([b + '/status', b + '/telemetry', b + '/event'], { qos: 0 });
+                showToast('Smart Bowl conectada!', 'Recebendo dados do ESP32 em tempo real.', 'success');
+            });
+            fourPetsMqttClient.on('reconnect', () => setFourPetsMqttStatus(false));
+            fourPetsMqttClient.on('close', () => setFourPetsMqttStatus(false));
+            fourPetsMqttClient.on('offline', () => setFourPetsMqttStatus(false));
+            fourPetsMqttClient.on('error', err => {
+                setFourPetsMqttStatus(false);
+                console.error('MQTT FourPets:', err);
+            });
+            fourPetsMqttClient.on('message', (topic, payload) => {
+                handleFourPetsMqttMessage(topic.toString(), payload.toString());
+            });
+        }
+
+        function disconnectFourPetsMqtt() {
+            if (fourPetsMqttClient) {
+                fourPetsMqttClient.end(true);
+                fourPetsMqttClient = null;
+            }
+            setFourPetsMqttStatus(false);
+            showToast('Smart Bowl desconectada', 'A interface continuará funcionando com os dados salvos.', 'hydro');
+        }
+
+        function findFourPetsPet(animalName) {
+            const target = String(animalName || '').trim().toUpperCase();
+            return appState.pets.find(p => String(p.name || '').trim().toUpperCase() === target) || null;
+        }
+
+        function updateFourPetsPetDaily(pet, totalMl, addLog, amountMl, data, hora) {
+            if (!pet || !Number.isFinite(Number(totalMl))) return;
+            const value = Math.max(0, Number(totalMl));
+            pet.todayIntakeMl = value;
+            if (Array.isArray(pet.weeklyHistory) && pet.weeklyHistory.length) {
+                pet.weeklyHistory[pet.weeklyHistory.length - 1] = value;
+            }
+            if (Array.isArray(pet.monthlyHistory) && pet.monthlyHistory.length) {
+                pet.monthlyHistory[pet.monthlyHistory.length - 1] = value;
+            }
+            if (addLog && Number(amountMl) > 0) {
+                pet.logs = pet.logs || [];
+                pet.logs.unshift({
+                    id: 'mqtt-' + Date.now() + '-' + Math.random().toString(16).slice(2, 7),
+                    petId: pet.id,
+                    amount: Number(amountMl),
+                    time: hora || new Date().toLocaleTimeString('pt-BR'),
+                    relative: 'Agora',
+                    method: 'Smart Bowl (MQTT)',
+                    date: data || new Date().toLocaleDateString('pt-BR')
+                });
+                pet.logs = pet.logs.slice(0, 100);
+            }
+            saveState();
+            if (addLog && (appState.activeTab === 'dashboard' || appState.activeTab === 'reports' || appState.activeTab === 'pets')) {
+                renderCurrentView();
+            }
+        }
+
+        function handleFourPetsMqttMessage(topic, raw) {
+            mqttLastPacketAt = Date.now();
+            let payload;
+            try { payload = JSON.parse(raw); }
+            catch (e) { console.warn('Mensagem MQTT não JSON:', topic, raw); return; }
+
+            if (topic.endsWith('/status')) {
+                const online = String(payload.status || '').toLowerCase() === 'online';
+                appState.smartBowl.connected = online;
+                saveState();
+                if (appState.activeTab === 'dashboard') renderCurrentView();
+                return;
+            }
+
+            if (topic.endsWith('/telemetry')) {
+                const names = ['BELA', 'PANDORA', 'THOR'];
+                const fields = {
+                    BELA: payload.consumo_bela_ml ?? payload.consumption_bela_ml,
+                    PANDORA: payload.consumo_pandora_ml ?? payload.consumption_pandora_ml,
+                    THOR: payload.consumo_thor_ml ?? payload.consumption_thor_ml
+                };
+                for (const name of names) {
+                    const pet = findFourPetsPet(name);
+                    if (pet && fields[name] !== undefined && fields[name] !== null) {
+                        updateFourPetsPetDaily(pet, Number(fields[name]), false, 0, payload.data, payload.hora);
+                    }
+                }
+                const activeName = payload.animal_ativo || payload.animal;
+                const activePet = findFourPetsPet(activeName);
+                if (activePet) { appState.selectedPetId = activePet.id; appState.smartBowl.lastAnimal = activePet.name; }
+                if (payload.peso_g !== undefined || payload.weight_g !== undefined) {
+                    const measured = Number(payload.peso_g ?? payload.weight_g);
+                    if (Number.isFinite(measured)) {
+                        // Água: densidade aproximada de 1 g/ml; peso deve ser líquido, após tara da tigela vazia.
+                        appState.smartBowl.currentWeightG = Math.max(0, measured);
+                        appState.smartBowl.currentVolumeMl = Math.max(0, measured);
+                    }
+                }
+                appState.smartBowl.connected = true;
+                saveState();
+                if (appState.activeTab === 'dashboard') renderCurrentView();
+                return;
+            }
+
+            if (topic.endsWith('/event')) {
+                const animal = String(payload.animal || '').toUpperCase();
+                const pet = findFourPetsPet(animal);
+                if (!pet) {
+                    console.warn('Animal recebido via MQTT não cadastrado na tela Pets:', animal);
+                    return;
+                }
+                if (payload.tipo === 'animal_identificado') {
+                    appState.selectedPetId = pet.id;
+                    appState.smartBowl.lastAnimal = pet.name;
+                    appState.smartBowl.connected = true;
+                    saveState();
+                    if (appState.activeTab === 'dashboard') renderCurrentView();
+                } else if (payload.tipo === 'consumo_registrado') {
+                    const total = Number(payload.consumo_diario_ml);
+                    const amount = Number(payload.incremento_ml);
+                    if (Number.isFinite(total)) {
+                        updateFourPetsPetDaily(pet, total, true, amount, payload.data, payload.hora);
+                        appState.selectedPetId = pet.id;
+                        appState.smartBowl.lastAnimal = pet.name;
+                        saveState();
+                        if (appState.activeTab === 'dashboard' || appState.activeTab === 'reports') renderCurrentView();
+                        showToast('Consumo registrado', `${pet.name}: ${formatMl(amount)} ml ingeridos pela Smart Bowl.`, 'hydro');
+                    }
+                }
+            }
+        }
+
+        // Recupera endpoint e usuário, mas exige a senha a cada nova sessão.
+        loadMqttConfig();
+
+
+        // INICIALIZAÇÃO DO APLICATIVO NA ABA CENTRAL "INÍCIO"
+        window.addEventListener('DOMContentLoaded', () => {
+            appState.activeTab = 'dashboard';
+            renderCurrentView();
+            updateAppClock();
+            window.setInterval(updateAppClock, 1000);
+            setFourPetsMqttStatus(false);
+            appState.smartBowl.connected = false;
+            saveState();
+        });
+    </script>
+</body>
+</html>
