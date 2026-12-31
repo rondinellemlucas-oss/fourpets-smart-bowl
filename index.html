@@ -70,25 +70,30 @@
             scrollbar-width: none;
         }
 
-        /* Seletor de pets: mantém rolagem horizontal e mostra a barra para indicar outros pets. */
+        /* Seletor de pets: rolagem horizontal visível para facilitar o acesso a todos. */
         .pet-selector-scroll {
+            display: flex;
+            flex-wrap: nowrap;
             overflow-x: auto;
             overflow-y: hidden;
+            max-width: 100%;
+            padding-bottom: 7px;
             scrollbar-width: thin;
-            scrollbar-color: #8B3153 #F1E7E2;
-            padding-bottom: 5px;
+            scrollbar-color: #8B5268 #E8DED2;
             -webkit-overflow-scrolling: touch;
+            overscroll-behavior-x: contain;
+            touch-action: pan-x;
         }
         .pet-selector-scroll::-webkit-scrollbar {
+            height: 6px;
             display: block;
-            height: 5px;
         }
         .pet-selector-scroll::-webkit-scrollbar-track {
-            background: #F1E7E2;
+            background: #E8DED2;
             border-radius: 999px;
         }
         .pet-selector-scroll::-webkit-scrollbar-thumb {
-            background: #8B3153;
+            background: #8B5268;
             border-radius: 999px;
         }
 
@@ -157,7 +162,7 @@
                 <span class="w-2.5 h-2.5 rounded-full bg-hydro border border-hydro-accent/50"></span>
             </div>
             <div class="flex items-center gap-1.5 text-charcoal">
-                <i data-lucide="radio" class="w-3.5 h-3.5 text-hydro-accent"></i>
+                <i data-lucide="bluetooth" class="w-3.5 h-3.5 text-hydro-accent"></i>
                 <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
                 <div class="w-5 h-2.5 border border-charcoal rounded-[3px] p-[1px] flex items-center">
                     <div class="w-3.5 h-full bg-charcoal rounded-[1px]"></div>
@@ -954,7 +959,7 @@
             return `
             <div class="view-fade space-y-4">
                 <!-- SELETOR HORIZONTAL DE PETS -->
-                <div class="flex items-center gap-2 overflow-x-auto pet-selector-scroll py-0.5">
+                <div class="pet-selector-scroll items-center gap-2 py-0.5">
                     ${appState.pets.map(p => {
                         const active = p.id === pet.id;
                         return `
@@ -1141,7 +1146,7 @@
             <div class="view-fade space-y-4">
                 <div class="flex items-center justify-between">
                     <div>
-                        <h2 class="text-lg font-extrabold text-charcoal">Meus Pets & Tags RFID</h2>
+                        <h2 class="text-lg font-extrabold text-charcoal">Meus Pets & Coleiras BLE</h2>
                         <p class="text-xs text-muted">Identificação individual na Smart Bowl</p>
                     </div>
                     <button onclick="openPetFormModal()" class="px-3.5 py-2 rounded-2xl bg-wine text-white text-xs font-bold shadow-sm hover:bg-wine-hover transition flex items-center gap-1.5">
@@ -1173,7 +1178,7 @@
                                         <p class="text-xs font-medium text-muted">${breed.name} • ${pet.weight} kg • ${pet.age} anos</p>
                                         <div class="flex items-center gap-1.5 mt-1 flex-wrap">
                                             <span class="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-hydro bg-hydro-light px-2 py-0.5 rounded-md">
-                                                <i data-lucide="radio" class="w-2.5 h-2.5"></i> ${pet.bleTag}
+                                                <i data-lucide="tag" class="w-2.5 h-2.5"></i> ${pet.bleTag}
                                             </span>
                                             <span class="text-[10px] font-bold text-wine bg-wine-tint px-2 py-0.5 rounded-md">
                                                 Meta: ${formatMl(goal.goalMl)} ml/dia
@@ -1837,8 +1842,8 @@
 
                         <div class="grid grid-cols-2 gap-2.5">
                             <div>
-                                <label class="text-[11px] font-bold text-muted block mb-1">Tag RFID</label>
-                                <input type="text" id="f-ble" value="${editingPet ? (editingPet.bleTag || '') : ''}" placeholder="Informe o UID da tag RFID" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-mono font-bold text-hydro">
+                                <label class="text-[11px] font-bold text-muted block mb-1">Tag RFID *</label>
+                                <input type="text" id="f-ble" required value="${editingPet ? editingPet.bleTag : 'RFID-FP-' + Math.floor(100 + Math.random()*899)}" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-mono font-bold text-hydro">
                             </div>
                             <div>
                                 <label class="text-[11px] font-bold text-muted block mb-1">Avatar / Foto</label>
@@ -1916,18 +1921,22 @@
                     showToast('Perfil atualizado!', `Meta de ${petData.name} recalculada com sucesso.`, 'success');
                 }
             } else {
+                const goal = calculateHydrationGoal(petData).goalMl;
+                const initialToday = Math.round(goal * 0.45);
                 const newPet = {
                     id: 'pet-' + Date.now(),
                     ...petData,
                     avatarBg: petData.species === 'cat' ? 'bg-wine-tint text-wine' : 'bg-hydro-light text-hydro',
-                    todayIntakeMl: 0,
-                    weeklyHistory: [0, 0, 0, 0, 0, 0, 0],
-                    monthlyHistory: [0, 0, 0, 0],
-                    logs: []
+                    todayIntakeMl: initialToday,
+                    weeklyHistory: [goal, Math.round(goal * 0.95), Math.round(goal * 1.04), goal, Math.round(goal * 0.92), Math.round(goal * 0.98), initialToday],
+                    monthlyHistory: [goal, Math.round(goal * 0.96), Math.round(goal * 1.02), Math.round(goal * 0.94)],
+                    logs: [
+                        { id: 'l-' + Date.now(), amount: initialToday, time: 'Hoje', relative: 'Sincronização inicial', method: 'Smart Bowl (BLE)' }
+                    ]
                 };
                 appState.pets.push(newPet);
                 appState.selectedPetId = newPet.id;
-                showToast('Pet cadastrado', `${newPet.name} foi cadastrado com sucesso.`, 'success');
+                showToast('Pet cadastrado!', `${newPet.name} vinculado à Smart Bowl (${newPet.bleTag}).`, 'success');
             }
 
             saveState();
@@ -2513,7 +2522,6 @@
 
             if (topic.endsWith('/event')) {
                 const animal = String(payload.animal || payload.animal_ativo || '').trim().toUpperCase();
-
                 const pet = findFourPetsPet(animal);
                 if (!pet) {
                     console.warn('Animal recebido via MQTT não cadastrado na tela Pets:', animal);
