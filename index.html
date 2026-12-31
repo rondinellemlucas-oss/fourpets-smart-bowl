@@ -70,6 +70,28 @@
             scrollbar-width: none;
         }
 
+        /* Seletor de pets: mantém rolagem horizontal e mostra a barra para indicar outros pets. */
+        .pet-selector-scroll {
+            overflow-x: auto;
+            overflow-y: hidden;
+            scrollbar-width: thin;
+            scrollbar-color: #8B3153 #F1E7E2;
+            padding-bottom: 5px;
+            -webkit-overflow-scrolling: touch;
+        }
+        .pet-selector-scroll::-webkit-scrollbar {
+            display: block;
+            height: 5px;
+        }
+        .pet-selector-scroll::-webkit-scrollbar-track {
+            background: #F1E7E2;
+            border-radius: 999px;
+        }
+        .pet-selector-scroll::-webkit-scrollbar-thumb {
+            background: #8B3153;
+            border-radius: 999px;
+        }
+
         /* Animação do anel circular de progresso */
         .progress-ring__circle {
             transition: stroke-dashoffset 0.75s cubic-bezier(0.4, 0, 0.2, 1), stroke 0.4s ease;
@@ -135,7 +157,7 @@
                 <span class="w-2.5 h-2.5 rounded-full bg-hydro border border-hydro-accent/50"></span>
             </div>
             <div class="flex items-center gap-1.5 text-charcoal">
-                <i data-lucide="bluetooth" class="w-3.5 h-3.5 text-hydro-accent"></i>
+                <i data-lucide="radio" class="w-3.5 h-3.5 text-hydro-accent"></i>
                 <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
                 <div class="w-5 h-2.5 border border-charcoal rounded-[3px] p-[1px] flex items-center">
                     <div class="w-3.5 h-full bg-charcoal rounded-[1px]"></div>
@@ -256,6 +278,7 @@
         // =========================================================================
 
         const STORAGE_KEY = 'fourpets_smartbowl_state_v2';
+        const RFID_PENDING_KEY = 'fourpets_pending_rfid_pet_v1';
 
         const BREEDS_DB = [
             // GATOS
@@ -488,8 +511,8 @@
                     currentWeightG: null,
                     lastAnimal: null,
                     battery: null,
-                    capacityMl: 1500,
-                    currentVolumeMl: 1140 // 76% cheia
+                    capacityMl: 1000,
+                    currentVolumeMl: 1000 // capacidade total da tigela: 1000 ml
                 },
                 tutor: {
                     name: 'Mariana Costa',
@@ -592,7 +615,21 @@
                     ...parsed,
                     readSmartAlertIds: Array.isArray(parsed.readSmartAlertIds) ? parsed.readSmartAlertIds : [],
                     activeTab: 'dashboard',
-                    smartBowl: { ...fallback.smartBowl, ...(parsed.smartBowl || {}) },
+                    // A capacidade fisica da Smart Bowl e fixa em 1.000 ml.
+                    // Sobrescreve valores antigos gravados no localStorage (ex.: 1.500 ml).
+                    smartBowl: {
+                        ...fallback.smartBowl,
+                        ...(parsed.smartBowl || {}),
+                        capacityMl: 1000,
+                        currentVolumeMl: Math.min(
+                            1000,
+                            Math.max(0, Number(
+                                parsed.smartBowl && parsed.smartBowl.currentVolumeMl != null
+                                    ? parsed.smartBowl.currentVolumeMl
+                                    : 1000
+                            ))
+                        )
+                    },
                     tutor: {
                         ...fallback.tutor,
                         ...(parsed.tutor || {}),
@@ -918,7 +955,7 @@
             return `
             <div class="view-fade space-y-4">
                 <!-- SELETOR HORIZONTAL DE PETS -->
-                <div class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5">
+                <div class="flex items-center gap-2 overflow-x-auto pet-selector-scroll py-0.5">
                     ${appState.pets.map(p => {
                         const active = p.id === pet.id;
                         return `
@@ -1105,7 +1142,7 @@
             <div class="view-fade space-y-4">
                 <div class="flex items-center justify-between">
                     <div>
-                        <h2 class="text-lg font-extrabold text-charcoal">Meus Pets & Coleiras BLE</h2>
+                        <h2 class="text-lg font-extrabold text-charcoal">Meus Pets & Tags RFID</h2>
                         <p class="text-xs text-muted">Identificação individual na Smart Bowl</p>
                     </div>
                     <button onclick="openPetFormModal()" class="px-3.5 py-2 rounded-2xl bg-wine text-white text-xs font-bold shadow-sm hover:bg-wine-hover transition flex items-center gap-1.5">
@@ -1137,7 +1174,7 @@
                                         <p class="text-xs font-medium text-muted">${breed.name} • ${pet.weight} kg • ${pet.age} anos</p>
                                         <div class="flex items-center gap-1.5 mt-1 flex-wrap">
                                             <span class="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-hydro bg-hydro-light px-2 py-0.5 rounded-md">
-                                                <i data-lucide="bluetooth" class="w-2.5 h-2.5"></i> ${pet.bleTag}
+                                                <i data-lucide="radio" class="w-2.5 h-2.5"></i> ${pet.bleTag}
                                             </span>
                                             <span class="text-[10px] font-bold text-wine bg-wine-tint px-2 py-0.5 rounded-md">
                                                 Meta: ${formatMl(goal.goalMl)} ml/dia
@@ -1537,6 +1574,35 @@
                     </div>
                 </div>
 
+                <!-- CONFIGURACAO WIFI DO SMART BOWL -->
+                <div class="bg-white rounded-3xl p-4 border border-cream-border shadow-sm space-y-3">
+                    <div class="flex items-center gap-2">
+                        <div class="w-9 h-9 rounded-xl bg-hydro-light text-hydro flex items-center justify-center">
+                            <i data-lucide="wifi" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-sm font-extrabold text-charcoal">Configuração Wi-Fi</h3>
+                            <p class="text-[10px] text-muted">Conecte o Smart Bowl a uma rede disponível</p>
+                        </div>
+                    </div>
+                    <div class="rounded-2xl bg-hydro-light border border-hydro/15 p-3 text-[11px] text-hydro space-y-1">
+                        <p class="font-bold">Como configurar</p>
+                        <p>1. Ligue o Smart Bowl e aguarde a rede temporária aparecer.</p>
+                        <p>2. No celular, conecte-se à rede <b>FourPets_Config</b>.</p>
+                        <p>3. Volte aqui e abra a configuração do equipamento.</p>
+                        <p>4. Escolha a rede Wi-Fi, informe a senha e toque em conectar.</p>
+                    </div>
+                    <div class="text-[11px] text-muted">
+                        <p><b>Senha da rede temporária:</b> FourPets123</p>
+                        <p><b>Endereço de configuração:</b> 192.168.4.1</p>
+                    </div>
+                    <button type="button" onclick="window.open('http://192.168.4.1/', '_blank', 'noopener')" class="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-hydro text-white text-xs font-extrabold hover:bg-hydro-deep transition">
+                        <i data-lucide="external-link" class="w-4 h-4"></i>
+                        Abrir configuração do Smart Bowl
+                    </button>
+                    <p class="text-[10px] text-muted">A página de configuração é servida pelo próprio ESP32. Primeiro conecte o celular à rede FourPets_Config.</p>
+                </div>
+
                 <!-- CONFIGURAÇÃO DE NOTIFICAÇÕES INTELIGENTES -->
                 <div class="bg-white rounded-3xl p-4 border border-cream-border shadow-sm space-y-3">
                     <h3 class="text-sm font-extrabold text-charcoal">Notificações Inteligentes</h3>
@@ -1772,8 +1838,8 @@
 
                         <div class="grid grid-cols-2 gap-2.5">
                             <div>
-                                <label class="text-[11px] font-bold text-muted block mb-1">Tag BLE Coleira *</label>
-                                <input type="text" id="f-ble" required value="${editingPet ? editingPet.bleTag : 'BLE-FP-' + Math.floor(100 + Math.random()*899)}" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-mono font-bold text-hydro">
+                                <label class="text-[11px] font-bold text-muted block mb-1">Tag RFID *</label>
+                                <input type="text" id="f-ble" required readonly value="${editingPet ? editingPet.bleTag : 'Aguardando leitura no ESP32'}" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-mono font-bold text-hydro">
                             </div>
                             <div>
                                 <label class="text-[11px] font-bold text-muted block mb-1">Avatar / Foto</label>
@@ -1796,7 +1862,7 @@
                         </div>
 
                         <button type="submit" class="w-full py-3 rounded-2xl bg-wine text-white font-bold text-xs shadow-md hover:bg-wine-hover transition">
-                            ${editingPet ? 'Salvar Alterações' : 'Cadastrar Pet & Parear Tag BLE'}
+                            ${editingPet ? 'Salvar Alterações' : 'Cadastrar Pet e Parear Tag RFID'}
                         </button>
                     </form>
                 </div>
@@ -1840,7 +1906,7 @@
                 sex: document.getElementById('f-sex').value,
                 activity: document.getElementById('f-activity').value,
                 foodType: document.getElementById('f-food').value,
-                bleTag: document.getElementById('f-ble').value.trim(),
+                bleTag: editPetId ? document.getElementById('f-ble').value.trim() : 'Aguardando leitura no ESP32',
                 emoji: document.getElementById('f-emoji').value
             };
 
@@ -1851,22 +1917,46 @@
                     showToast('Perfil atualizado!', `Meta de ${petData.name} recalculada com sucesso.`, 'success');
                 }
             } else {
+                if (!fourPetsMqttClient || !fourPetsMqttClient.connected) {
+                    showToast('Smart Bowl desconectada', 'Conecte o aplicativo ao MQTT antes de cadastrar e parear a tag RFID.', 'error');
+                    return;
+                }
                 const goal = calculateHydrationGoal(petData).goalMl;
-                const initialToday = Math.round(goal * 0.45);
                 const newPet = {
                     id: 'pet-' + Date.now(),
                     ...petData,
                     avatarBg: petData.species === 'cat' ? 'bg-wine-tint text-wine' : 'bg-hydro-light text-hydro',
-                    todayIntakeMl: initialToday,
-                    weeklyHistory: [goal, Math.round(goal * 0.95), Math.round(goal * 1.04), goal, Math.round(goal * 0.92), Math.round(goal * 0.98), initialToday],
-                    monthlyHistory: [goal, Math.round(goal * 0.96), Math.round(goal * 1.02), Math.round(goal * 0.94)],
-                    logs: [
-                        { id: 'l-' + Date.now(), amount: initialToday, time: 'Hoje', relative: 'Sincronização inicial', method: 'Smart Bowl (BLE)' }
-                    ]
+                    todayIntakeMl: 0,
+                    weeklyHistory: [0, 0, 0, 0, 0, 0, 0],
+                    monthlyHistory: [0, 0, 0, 0],
+                    logs: []
                 };
                 appState.pets.push(newPet);
                 appState.selectedPetId = newPet.id;
-                showToast('Pet cadastrado!', `${newPet.name} vinculado à Smart Bowl (${newPet.bleTag}).`, 'success');
+
+                const command = {
+                    acao: 'parear_rfid',
+                    pet: newPet.name.trim().toUpperCase(),
+                    meta_diaria_ml: Number(goal.toFixed(1))
+                };
+                // Guarda a associação pendente antes do publish para não perder
+                // a confirmação caso o ESP32 responda imediatamente.
+                try {
+                    localStorage.setItem(RFID_PENDING_KEY, JSON.stringify({
+                        petId: newPet.id,
+                        petName: newPet.name.trim().toUpperCase()
+                    }));
+                } catch (storageErr) {
+                    console.warn('Não foi possível guardar o pareamento pendente:', storageErr);
+                }
+                try {
+                    fourPetsMqttClient.publish(mqttBaseTopic() + '/command', JSON.stringify(command), { qos: 0, retain: false });
+                    showToast('Pet cadastrado', `${newPet.name}: aproxime agora a tag RFID do leitor da Smart Bowl.`, 'hydro');
+                } catch (err) {
+                    appState.pets = appState.pets.filter(p => p.id !== newPet.id);
+                    showToast('Falha ao solicitar pareamento', 'Não foi possível enviar o comando ao ESP32. Verifique a conexão MQTT.', 'error');
+                    return;
+                }
             }
 
             saveState();
@@ -2171,7 +2261,7 @@
         }
 
         function calibrateBowl() {
-            showToast('Balança calibrada (Tara 0.0g)', 'Smart Bowl pronta para medições precisas.', 'success');
+            showToast('Balança calibrada!', 'A balança está calibrada e pronta para uso.', 'success');
         }
 
 
@@ -2395,11 +2485,16 @@
         function handleFourPetsMqttMessage(topic, raw) {
             mqttLastPacketAt = Date.now();
             let payload;
-            try { payload = JSON.parse(raw); }
-            catch (e) { console.warn('Mensagem MQTT não JSON:', topic, raw); return; }
+            try {
+                payload = JSON.parse(raw);
+            } catch (e) {
+                console.warn('Mensagem MQTT não JSON:', topic, raw);
+                return;
+            }
 
+            // O main.py publica status=online no tópico /status.
             if (topic.endsWith('/status')) {
-                const online = String(payload.status || '').toLowerCase() === 'online';
+                const online = String(payload.status || payload.device_status || '').toLowerCase() === 'online';
                 appState.smartBowl.connected = online;
                 saveState();
                 if (appState.activeTab === 'dashboard') renderCurrentView();
@@ -2407,42 +2502,93 @@
             }
 
             if (topic.endsWith('/telemetry')) {
-                const names = ['BELA', 'PANDORA', 'THOR'];
+                // Nomes e campos publicados atualmente pelo main.py do ESP32.
                 const fields = {
                     BELA: payload.consumo_bela_ml ?? payload.consumption_bela_ml,
                     PANDORA: payload.consumo_pandora_ml ?? payload.consumption_pandora_ml,
                     THOR: payload.consumo_thor_ml ?? payload.consumption_thor_ml
                 };
-                for (const name of names) {
+
+                Object.entries(fields).forEach(([name, total]) => {
                     const pet = findFourPetsPet(name);
-                    if (pet && fields[name] !== undefined && fields[name] !== null) {
-                        updateFourPetsPetDaily(pet, Number(fields[name]), false, 0, payload.data, payload.hora);
+                    if (pet && total !== undefined && total !== null && Number.isFinite(Number(total))) {
+                        updateFourPetsPetDaily(pet, Number(total), false, 0, payload.data, payload.hora);
                     }
-                }
-                const activeName = payload.animal_ativo || payload.animal;
+                });
+
+                const activeName = payload.animal_ativo ?? payload.animal;
                 const activePet = findFourPetsPet(activeName);
-                if (activePet) { appState.selectedPetId = activePet.id; appState.smartBowl.lastAnimal = activePet.name; }
-                if (payload.peso_g !== undefined || payload.weight_g !== undefined) {
-                    const measured = Number(payload.peso_g ?? payload.weight_g);
-                    if (Number.isFinite(measured)) {
-                        // Água: densidade aproximada de 1 g/ml; peso deve ser líquido, após tara da tigela vazia.
-                        appState.smartBowl.currentWeightG = Math.max(0, measured);
-                        appState.smartBowl.currentVolumeMl = Math.max(0, measured);
-                    }
+                if (activePet) {
+                    appState.selectedPetId = activePet.id;
+                    appState.smartBowl.lastAnimal = activePet.name;
                 }
-                appState.smartBowl.connected = true;
+
+                // peso_g / volume_ml / agua_disponivel_ml representam a água restante na tigela.
+                const measured = payload.agua_disponivel_ml ?? payload.volume_ml ?? payload.peso_g ?? payload.weight_g;
+                if (measured !== undefined && measured !== null && Number.isFinite(Number(measured))) {
+                    appState.smartBowl.currentWeightG = Math.max(0, Number(measured));
+                    appState.smartBowl.currentVolumeMl = Math.min(
+                        appState.smartBowl.capacityMl,
+                        Math.max(0, Number(measured))
+                    );
+                }
+
+                appState.smartBowl.connected =
+                    String(payload.device_status || 'online').toLowerCase() === 'online';
                 saveState();
                 if (appState.activeTab === 'dashboard') renderCurrentView();
                 return;
             }
 
             if (topic.endsWith('/event')) {
-                const animal = String(payload.animal || '').toUpperCase();
+                const animal = String(payload.animal || payload.animal_ativo || '').trim().toUpperCase();
+
+                // Confirmação do modo de pareamento solicitado ao ESP32.
+                if (payload.tipo === 'rfid_aguardando_tag') {
+                    showToast('Aguardando tag RFID', `Aproxime a tag do leitor para cadastrar ${animal}.`, 'hydro');
+                    return;
+                }
+
+                // O ESP32 publica este evento depois de ler e salvar o UID no pets_rfid.json.
+                if (payload.tipo === 'rfid_pet_associado') {
+                    const nomeConfirmado = String(
+                        payload.animal || payload.pet || payload.nome || animal || ''
+                    ).trim().toUpperCase();
+                    let petAssociado = nomeConfirmado ? findFourPetsPet(nomeConfirmado) : null;
+
+                    // Fallback: usa o pet salvo como pareamento pendente, caso o evento
+                    // chegue sem o campo animal ou com uma variação no nome.
+                    let pending = null;
+                    try {
+                        pending = JSON.parse(localStorage.getItem(RFID_PENDING_KEY) || 'null');
+                    } catch (e) {
+                        pending = null;
+                    }
+                    if (!petAssociado && pending) {
+                        petAssociado = appState.pets.find(p => p.id === pending.petId) ||
+                            findFourPetsPet(pending.petName);
+                    }
+
+                    const uidRecebido = String(payload.uid || payload.tag_uid || '').trim().toUpperCase();
+                    if (petAssociado && uidRecebido) {
+                        petAssociado.bleTag = uidRecebido;
+                        saveState();
+                        try { localStorage.removeItem(RFID_PENDING_KEY); } catch (e) {}
+                        if (appState.activeTab === 'pets' || appState.activeTab === 'dashboard') renderCurrentView();
+                        showToast('Tag RFID pareada!', `${petAssociado.name}: UID ${petAssociado.bleTag} salvo no aplicativo.`, 'success');
+                    } else {
+                        console.warn('Confirmação RFID recebida, mas pet/UID não localizado:', payload, pending);
+                        showToast('Tag lida pelo ESP32', `UID: ${uidRecebido || 'não informado'}. O cadastro do pet ainda não foi atualizado no aplicativo.`, 'hydro');
+                    }
+                    return;
+                }
+
                 const pet = findFourPetsPet(animal);
                 if (!pet) {
                     console.warn('Animal recebido via MQTT não cadastrado na tela Pets:', animal);
                     return;
                 }
+
                 if (payload.tipo === 'animal_identificado') {
                     appState.selectedPetId = pet.id;
                     appState.smartBowl.lastAnimal = pet.name;
@@ -2456,6 +2602,7 @@
                         updateFourPetsPetDaily(pet, total, true, amount, payload.data, payload.hora);
                         appState.selectedPetId = pet.id;
                         appState.smartBowl.lastAnimal = pet.name;
+                        appState.smartBowl.connected = true;
                         saveState();
                         if (appState.activeTab === 'dashboard' || appState.activeTab === 'reports') renderCurrentView();
                         showToast('Consumo registrado', `${pet.name}: ${formatMl(amount)} ml ingeridos pela Smart Bowl.`, 'hydro');
