@@ -278,7 +278,6 @@
         // =========================================================================
 
         const STORAGE_KEY = 'fourpets_smartbowl_state_v2';
-        const RFID_PENDING_KEY = 'fourpets_pending_rfid_pet_v1';
 
         const BREEDS_DB = [
             // GATOS
@@ -1838,8 +1837,8 @@
 
                         <div class="grid grid-cols-2 gap-2.5">
                             <div>
-                                <label class="text-[11px] font-bold text-muted block mb-1">Tag RFID *</label>
-                                <input type="text" id="f-ble" required readonly value="${editingPet ? editingPet.bleTag : 'Aguardando leitura no ESP32'}" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-mono font-bold text-hydro">
+                                <label class="text-[11px] font-bold text-muted block mb-1">Tag RFID</label>
+                                <input type="text" id="f-ble" value="${editingPet ? (editingPet.bleTag || '') : ''}" placeholder="Informe o UID da tag RFID" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-mono font-bold text-hydro">
                             </div>
                             <div>
                                 <label class="text-[11px] font-bold text-muted block mb-1">Avatar / Foto</label>
@@ -1862,7 +1861,7 @@
                         </div>
 
                         <button type="submit" class="w-full py-3 rounded-2xl bg-wine text-white font-bold text-xs shadow-md hover:bg-wine-hover transition">
-                            ${editingPet ? 'Salvar Alterações' : 'Cadastrar Pet e Parear Tag RFID'}
+                            ${editingPet ? 'Salvar Alterações' : 'Cadastrar Pet'}
                         </button>
                     </form>
                 </div>
@@ -1906,7 +1905,7 @@
                 sex: document.getElementById('f-sex').value,
                 activity: document.getElementById('f-activity').value,
                 foodType: document.getElementById('f-food').value,
-                bleTag: editPetId ? document.getElementById('f-ble').value.trim() : 'Aguardando leitura no ESP32',
+                bleTag: document.getElementById('f-ble').value.trim(),
                 emoji: document.getElementById('f-emoji').value
             };
 
@@ -1917,11 +1916,6 @@
                     showToast('Perfil atualizado!', `Meta de ${petData.name} recalculada com sucesso.`, 'success');
                 }
             } else {
-                if (!fourPetsMqttClient || !fourPetsMqttClient.connected) {
-                    showToast('Smart Bowl desconectada', 'Conecte o aplicativo ao MQTT antes de cadastrar e parear a tag RFID.', 'error');
-                    return;
-                }
-                const goal = calculateHydrationGoal(petData).goalMl;
                 const newPet = {
                     id: 'pet-' + Date.now(),
                     ...petData,
@@ -1933,30 +1927,7 @@
                 };
                 appState.pets.push(newPet);
                 appState.selectedPetId = newPet.id;
-
-                const command = {
-                    acao: 'parear_rfid',
-                    pet: newPet.name.trim().toUpperCase(),
-                    meta_diaria_ml: Number(goal.toFixed(1))
-                };
-                // Guarda a associação pendente antes do publish para não perder
-                // a confirmação caso o ESP32 responda imediatamente.
-                try {
-                    localStorage.setItem(RFID_PENDING_KEY, JSON.stringify({
-                        petId: newPet.id,
-                        petName: newPet.name.trim().toUpperCase()
-                    }));
-                } catch (storageErr) {
-                    console.warn('Não foi possível guardar o pareamento pendente:', storageErr);
-                }
-                try {
-                    fourPetsMqttClient.publish(mqttBaseTopic() + '/command', JSON.stringify(command), { qos: 0, retain: false });
-                    showToast('Pet cadastrado', `${newPet.name}: aproxime agora a tag RFID do leitor da Smart Bowl.`, 'hydro');
-                } catch (err) {
-                    appState.pets = appState.pets.filter(p => p.id !== newPet.id);
-                    showToast('Falha ao solicitar pareamento', 'Não foi possível enviar o comando ao ESP32. Verifique a conexão MQTT.', 'error');
-                    return;
-                }
+                showToast('Pet cadastrado', `${newPet.name} foi cadastrado com sucesso.`, 'success');
             }
 
             saveState();
@@ -2542,46 +2513,6 @@
 
             if (topic.endsWith('/event')) {
                 const animal = String(payload.animal || payload.animal_ativo || '').trim().toUpperCase();
-
-                // Confirmação do modo de pareamento solicitado ao ESP32.
-                if (payload.tipo === 'rfid_aguardando_tag') {
-                    showToast('Aguardando tag RFID', `Aproxime a tag do leitor para cadastrar ${animal}.`, 'hydro');
-                    return;
-                }
-
-                // O ESP32 publica este evento depois de ler e salvar o UID no pets_rfid.json.
-                if (payload.tipo === 'rfid_pet_associado') {
-                    const nomeConfirmado = String(
-                        payload.animal || payload.pet || payload.nome || animal || ''
-                    ).trim().toUpperCase();
-                    let petAssociado = nomeConfirmado ? findFourPetsPet(nomeConfirmado) : null;
-
-                    // Fallback: usa o pet salvo como pareamento pendente, caso o evento
-                    // chegue sem o campo animal ou com uma variação no nome.
-                    let pending = null;
-                    try {
-                        pending = JSON.parse(localStorage.getItem(RFID_PENDING_KEY) || 'null');
-                    } catch (e) {
-                        pending = null;
-                    }
-                    if (!petAssociado && pending) {
-                        petAssociado = appState.pets.find(p => p.id === pending.petId) ||
-                            findFourPetsPet(pending.petName);
-                    }
-
-                    const uidRecebido = String(payload.uid || payload.tag_uid || '').trim().toUpperCase();
-                    if (petAssociado && uidRecebido) {
-                        petAssociado.bleTag = uidRecebido;
-                        saveState();
-                        try { localStorage.removeItem(RFID_PENDING_KEY); } catch (e) {}
-                        if (appState.activeTab === 'pets' || appState.activeTab === 'dashboard') renderCurrentView();
-                        showToast('Tag RFID pareada!', `${petAssociado.name}: UID ${petAssociado.bleTag} salvo no aplicativo.`, 'success');
-                    } else {
-                        console.warn('Confirmação RFID recebida, mas pet/UID não localizado:', payload, pending);
-                        showToast('Tag lida pelo ESP32', `UID: ${uidRecebido || 'não informado'}. O cadastro do pet ainda não foi atualizado no aplicativo.`, 'hydro');
-                    }
-                    return;
-                }
 
                 const pet = findFourPetsPet(animal);
                 if (!pet) {
