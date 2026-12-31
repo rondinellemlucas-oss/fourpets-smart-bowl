@@ -70,30 +70,25 @@
             scrollbar-width: none;
         }
 
-        /* Seletor de pets: rolagem horizontal visível para facilitar o acesso a todos. */
+        /* Seletor de pets: mantém rolagem horizontal e mostra a barra para indicar outros pets. */
         .pet-selector-scroll {
-            display: flex;
-            flex-wrap: nowrap;
             overflow-x: auto;
             overflow-y: hidden;
-            max-width: 100%;
-            padding-bottom: 7px;
             scrollbar-width: thin;
-            scrollbar-color: #8B5268 #E8DED2;
+            scrollbar-color: #8B3153 #F1E7E2;
+            padding-bottom: 5px;
             -webkit-overflow-scrolling: touch;
-            overscroll-behavior-x: contain;
-            touch-action: pan-x;
         }
         .pet-selector-scroll::-webkit-scrollbar {
-            height: 6px;
             display: block;
+            height: 5px;
         }
         .pet-selector-scroll::-webkit-scrollbar-track {
-            background: #E8DED2;
+            background: #F1E7E2;
             border-radius: 999px;
         }
         .pet-selector-scroll::-webkit-scrollbar-thumb {
-            background: #8B5268;
+            background: #8B3153;
             border-radius: 999px;
         }
 
@@ -162,7 +157,7 @@
                 <span class="w-2.5 h-2.5 rounded-full bg-hydro border border-hydro-accent/50"></span>
             </div>
             <div class="flex items-center gap-1.5 text-charcoal">
-                <i data-lucide="bluetooth" class="w-3.5 h-3.5 text-hydro-accent"></i>
+                <i data-lucide="radio" class="w-3.5 h-3.5 text-hydro-accent"></i>
                 <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
                 <div class="w-5 h-2.5 border border-charcoal rounded-[3px] p-[1px] flex items-center">
                     <div class="w-3.5 h-full bg-charcoal rounded-[1px]"></div>
@@ -895,9 +890,13 @@
             renderCurrentView();
         }
 
-        function renderCurrentView() {
+        function renderCurrentView(preserveScroll = false) {
             const container = document.getElementById('app-content');
-            container.scrollTop = 0;
+            if (!container) return;
+            // Atualizações MQTT podem reconstruir o conteúdo da tela. Preserve a
+            // posição de rolagem nesses casos; navegação manual continua no topo.
+            const previousScrollTop = preserveScroll ? container.scrollTop : 0;
+            if (!preserveScroll) container.scrollTop = 0;
 
             generateSmartAlerts();
             updateNavHighlight(appState.activeTab);
@@ -920,6 +919,7 @@
                     break;
             }
             lucide.createIcons();
+            if (preserveScroll) container.scrollTop = previousScrollTop;
         }
 
         // =========================================================================
@@ -959,7 +959,7 @@
             return `
             <div class="view-fade space-y-4">
                 <!-- SELETOR HORIZONTAL DE PETS -->
-                <div class="pet-selector-scroll items-center gap-2 py-0.5">
+                <div class="flex items-center gap-2 overflow-x-auto pet-selector-scroll py-0.5">
                     ${appState.pets.map(p => {
                         const active = p.id === pet.id;
                         return `
@@ -1146,7 +1146,7 @@
             <div class="view-fade space-y-4">
                 <div class="flex items-center justify-between">
                     <div>
-                        <h2 class="text-lg font-extrabold text-charcoal">Meus Pets & Coleiras BLE</h2>
+                        <h2 class="text-lg font-extrabold text-charcoal">Meus Pets & Tags RFID</h2>
                         <p class="text-xs text-muted">Identificação individual na Smart Bowl</p>
                     </div>
                     <button onclick="openPetFormModal()" class="px-3.5 py-2 rounded-2xl bg-wine text-white text-xs font-bold shadow-sm hover:bg-wine-hover transition flex items-center gap-1.5">
@@ -1178,7 +1178,7 @@
                                         <p class="text-xs font-medium text-muted">${breed.name} • ${pet.weight} kg • ${pet.age} anos</p>
                                         <div class="flex items-center gap-1.5 mt-1 flex-wrap">
                                             <span class="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-hydro bg-hydro-light px-2 py-0.5 rounded-md">
-                                                <i data-lucide="tag" class="w-2.5 h-2.5"></i> ${pet.bleTag}
+                                                <i data-lucide="radio" class="w-2.5 h-2.5"></i> ${pet.bleTag}
                                             </span>
                                             <span class="text-[10px] font-bold text-wine bg-wine-tint px-2 py-0.5 rounded-md">
                                                 Meta: ${formatMl(goal.goalMl)} ml/dia
@@ -1842,8 +1842,8 @@
 
                         <div class="grid grid-cols-2 gap-2.5">
                             <div>
-                                <label class="text-[11px] font-bold text-muted block mb-1">Tag RFID *</label>
-                                <input type="text" id="f-ble" required value="${editingPet ? editingPet.bleTag : 'RFID-FP-' + Math.floor(100 + Math.random()*899)}" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-mono font-bold text-hydro">
+                                <label class="text-[11px] font-bold text-muted block mb-1">Tag RFID</label>
+                                <input type="text" id="f-ble" value="${editingPet ? (editingPet.bleTag || '') : ''}" placeholder="Informe o UID da tag RFID" class="w-full px-3 py-2 rounded-xl bg-white border border-cream-border text-xs font-mono font-bold text-hydro">
                             </div>
                             <div>
                                 <label class="text-[11px] font-bold text-muted block mb-1">Avatar / Foto</label>
@@ -1921,22 +1921,18 @@
                     showToast('Perfil atualizado!', `Meta de ${petData.name} recalculada com sucesso.`, 'success');
                 }
             } else {
-                const goal = calculateHydrationGoal(petData).goalMl;
-                const initialToday = Math.round(goal * 0.45);
                 const newPet = {
                     id: 'pet-' + Date.now(),
                     ...petData,
                     avatarBg: petData.species === 'cat' ? 'bg-wine-tint text-wine' : 'bg-hydro-light text-hydro',
-                    todayIntakeMl: initialToday,
-                    weeklyHistory: [goal, Math.round(goal * 0.95), Math.round(goal * 1.04), goal, Math.round(goal * 0.92), Math.round(goal * 0.98), initialToday],
-                    monthlyHistory: [goal, Math.round(goal * 0.96), Math.round(goal * 1.02), Math.round(goal * 0.94)],
-                    logs: [
-                        { id: 'l-' + Date.now(), amount: initialToday, time: 'Hoje', relative: 'Sincronização inicial', method: 'Smart Bowl (BLE)' }
-                    ]
+                    todayIntakeMl: 0,
+                    weeklyHistory: [0, 0, 0, 0, 0, 0, 0],
+                    monthlyHistory: [0, 0, 0, 0],
+                    logs: []
                 };
                 appState.pets.push(newPet);
                 appState.selectedPetId = newPet.id;
-                showToast('Pet cadastrado!', `${newPet.name} vinculado à Smart Bowl (${newPet.bleTag}).`, 'success');
+                showToast('Pet cadastrado', `${newPet.name} foi cadastrado com sucesso.`, 'success');
             }
 
             saveState();
@@ -2250,7 +2246,7 @@
         // Mantém o layout FourPets e recebe os dados publicados pelo ESP32.
         // =========================================================================
 
-        const MQTT_CONFIG_KEY = 'fourpets_smartbowl_mqtt_config_v1';
+        const MQTT_CONFIG_KEY = 'fourpets_smartbowl_mqtt_config_v2';
         const MQTT_DEFAULTS = {
             host: 'z6161968.aka.us-east-1.emqxsl.com',
             port: '8084',
@@ -2261,11 +2257,22 @@
         let fourPetsMqttClient = null;
         let fourPetsMqttConfig = { ...MQTT_DEFAULTS, password: '' };
         let mqttLastPacketAt = 0;
+        let mqttStaleTimer = null;
 
         function loadMqttConfig() {
             try {
                 const saved = JSON.parse(localStorage.getItem(MQTT_CONFIG_KEY) || 'null');
-                if (saved) fourPetsMqttConfig = { ...fourPetsMqttConfig, ...saved };
+                if (saved) {
+                    fourPetsMqttConfig = {
+                        ...MQTT_DEFAULTS,
+                        host: saved.host || MQTT_DEFAULTS.host,
+                        port: saved.port || MQTT_DEFAULTS.port,
+                        path: saved.path || MQTT_DEFAULTS.path,
+                        device: saved.device || MQTT_DEFAULTS.device,
+                        user: saved.user || MQTT_DEFAULTS.user,
+                        password: ''
+                    };
+                }
             } catch (e) {
                 console.warn('Configuração MQTT inválida; usando valores padrão.', e);
             }
@@ -2284,13 +2291,13 @@
                             <h3 class="text-sm font-extrabold text-charcoal">Conexão Smart Bowl</h3>
                             <p class="text-[11px] text-muted">Comunicação com ESP32 via EMQX Cloud</p>
                         </div>
-                        <button onclick="closeModal()" class="p-1.5 rounded-xl bg-white border border-cream-border text-muted">
+                        <button type="button" onclick="closeModal()" class="p-1.5 rounded-xl bg-white border border-cream-border text-muted">
                             <i data-lucide="x" class="w-4 h-4"></i>
                         </button>
                     </div>
                     <div class="rounded-2xl bg-hydro-light border border-hydro/15 p-3 text-[11px] text-hydro">
                         <b id="mqtt-modal-state">Status: ${fourPetsMqttClient && fourPetsMqttClient.connected ? 'Conectado' : 'Desconectado'}</b>
-                        <p class="mt-1">O ESP32 continua publicando em /status, /telemetry e /event.</p>
+                        <p class="mt-1">Tópicos: /status, /telemetry e /event.</p>
                     </div>
                     <form onsubmit="saveMqttSettings(event)" class="space-y-3">
                         <div>
@@ -2300,7 +2307,7 @@
                         <div class="grid grid-cols-2 gap-2">
                             <div>
                                 <label class="text-[11px] font-bold text-muted block mb-1">Porta</label>
-                                <input id="fp-mqtt-port" required value="${escapeHtml(c.port)}" class="w-full px-3 py-2.5 rounded-xl bg-white border border-cream-border text-xs">
+                                <input id="fp-mqtt-port" type="number" required value="${escapeHtml(c.port)}" class="w-full px-3 py-2.5 rounded-xl bg-white border border-cream-border text-xs">
                             </div>
                             <div>
                                 <label class="text-[11px] font-bold text-muted block mb-1">Path</label>
@@ -2317,18 +2324,18 @@
                         </div>
                         <div>
                             <label class="text-[11px] font-bold text-muted block mb-1">Senha MQTT</label>
-                            <input id="fp-mqtt-password" type="password" required value="${escapeHtml(c.password || '')}" autocomplete="current-password" class="w-full px-3 py-2.5 rounded-xl bg-white border border-cream-border text-xs">
+                            <input id="fp-mqtt-password" type="password" required value="" autocomplete="current-password" class="w-full px-3 py-2.5 rounded-xl bg-white border border-cream-border text-xs">
                         </div>
                         <label class="flex items-start gap-2 text-[10px] text-muted">
                             <input id="fp-mqtt-remember" type="checkbox" class="mt-0.5">
-                            <span>Salvar endpoint e usuário neste navegador. A senha não será gravada permanentemente.</span>
+                            <span>Salvar endpoint, porta, path, dispositivo e usuário neste navegador. A senha não será salva.</span>
                         </label>
                         <div class="grid grid-cols-2 gap-2">
                             <button type="submit" class="py-3 rounded-2xl bg-wine text-white font-bold text-xs">Salvar e conectar</button>
                             <button type="button" onclick="disconnectFourPetsMqtt()" class="py-3 rounded-2xl bg-cream-dark text-charcoal font-bold text-xs">Desconectar</button>
                         </div>
                     </form>
-                    <p class="text-[10px] text-muted leading-relaxed">Use credenciais MQTT com permissões restritas aos tópicos deste dispositivo. Para produção, recomendamos intermediar a conexão por um serviço seguro, sem expor credenciais no navegador.</p>
+                    <p class="text-[10px] text-muted leading-relaxed">Use a senha atual do usuário MQTT criado no EMQX. Não coloque a senha diretamente no arquivo HTML.</p>
                 </div>
             `);
             const remember = document.getElementById('fp-mqtt-remember');
@@ -2374,11 +2381,14 @@
             }
             const modalState = document.getElementById('mqtt-modal-state');
             if (modalState) modalState.textContent = 'Status: ' + (connected ? 'Conectado' : 'Desconectado');
+            appState.smartBowl.connected = !!connected;
+            saveState();
+            if (appState.activeTab === 'dashboard') renderCurrentView(true);
         }
 
         function connectFourPetsMqtt() {
             if (typeof mqtt === 'undefined') {
-                showToast('Biblioteca MQTT indisponível', 'Verifique a conexão com a internet e recarregue o aplicativo.', 'error');
+                showToast('Biblioteca MQTT indisponível', 'Verifique a internet e recarregue o aplicativo.', 'error');
                 return;
             }
             if (!fourPetsMqttConfig.host || !fourPetsMqttConfig.user || !fourPetsMqttConfig.password) {
@@ -2388,48 +2398,74 @@
             }
             if (fourPetsMqttClient) {
                 try { fourPetsMqttClient.end(true); } catch (e) {}
+                fourPetsMqttClient = null;
             }
             const path = fourPetsMqttConfig.path.startsWith('/') ? fourPetsMqttConfig.path : '/' + fourPetsMqttConfig.path;
             const url = `wss://${fourPetsMqttConfig.host}:${fourPetsMqttConfig.port}${path}`;
             setFourPetsMqttStatus(false);
+            console.info('FourPets MQTT: conectando em', url);
             fourPetsMqttClient = mqtt.connect(url, {
                 username: fourPetsMqttConfig.user,
                 password: fourPetsMqttConfig.password,
-                clientId: 'fourpets-' + Math.random().toString(16).slice(2),
+                clientId: 'fourpets-' + Math.random().toString(16).slice(2, 12),
                 clean: true,
-                connectTimeout: 10000,
-                reconnectPeriod: 3000,
-                keepalive: 30
+                connectTimeout: 15000,
+                reconnectPeriod: 5000,
+                keepalive: 30,
+                resubscribe: true
             });
+
             fourPetsMqttClient.on('connect', () => {
+                console.info('FourPets MQTT: conectado; assinando tópicos.');
                 setFourPetsMqttStatus(true);
-                const b = mqttBaseTopic();
-                fourPetsMqttClient.subscribe([b + '/status', b + '/telemetry', b + '/event'], { qos: 0 });
-                showToast('Smart Bowl conectada!', 'Recebendo dados do ESP32 em tempo real.', 'success');
+                const base = mqttBaseTopic();
+                const topics = [base + '/status', base + '/telemetry', base + '/event'];
+                fourPetsMqttClient.subscribe(topics, { qos: 0 }, (err, granted) => {
+                    if (err) {
+                        console.error('Falha ao assinar tópicos MQTT:', err);
+                        setFourPetsMqttStatus(false);
+                        return;
+                    }
+                    console.info('FourPets MQTT: inscrições ativas:', granted || topics);
+                    showToast('Smart Bowl conectada!', 'Recebendo dados do ESP32 em tempo real.', 'success');
+                });
             });
             fourPetsMqttClient.on('reconnect', () => setFourPetsMqttStatus(false));
             fourPetsMqttClient.on('close', () => setFourPetsMqttStatus(false));
             fourPetsMqttClient.on('offline', () => setFourPetsMqttStatus(false));
             fourPetsMqttClient.on('error', err => {
+                console.error('Erro MQTT FourPets:', err);
                 setFourPetsMqttStatus(false);
-                console.error('MQTT FourPets:', err);
             });
             fourPetsMqttClient.on('message', (topic, payload) => {
-                handleFourPetsMqttMessage(topic.toString(), payload.toString());
+                handleFourPetsMqttMessage(String(topic), payload.toString());
             });
+
+            if (mqttStaleTimer) clearInterval(mqttStaleTimer);
+            mqttStaleTimer = setInterval(() => {
+                if (mqttLastPacketAt && Date.now() - mqttLastPacketAt > 20000) {
+                    setFourPetsMqttStatus(false);
+                }
+            }, 5000);
         }
 
         function disconnectFourPetsMqtt() {
             if (fourPetsMqttClient) {
-                fourPetsMqttClient.end(true);
+                try { fourPetsMqttClient.end(true); } catch (e) {}
                 fourPetsMqttClient = null;
             }
+            if (mqttStaleTimer) {
+                clearInterval(mqttStaleTimer);
+                mqttStaleTimer = null;
+            }
+            mqttLastPacketAt = 0;
             setFourPetsMqttStatus(false);
             showToast('Smart Bowl desconectada', 'A interface continuará funcionando com os dados salvos.', 'hydro');
         }
 
         function findFourPetsPet(animalName) {
             const target = String(animalName || '').trim().toUpperCase();
+            if (!target) return null;
             return appState.pets.find(p => String(p.name || '').trim().toUpperCase() === target) || null;
         }
 
@@ -2451,14 +2487,14 @@
                     amount: Number(amountMl),
                     time: hora || new Date().toLocaleTimeString('pt-BR'),
                     relative: 'Agora',
-                    method: 'Smart Bowl (MQTT)',
+                    method: 'FourPets Smart Bowl (MQTT)',
                     date: data || new Date().toLocaleDateString('pt-BR')
                 });
                 pet.logs = pet.logs.slice(0, 100);
             }
             saveState();
-            if (addLog && (appState.activeTab === 'dashboard' || appState.activeTab === 'reports' || appState.activeTab === 'pets')) {
-                renderCurrentView();
+            if (addLog && ['dashboard', 'reports', 'pets'].includes(appState.activeTab)) {
+                renderCurrentView(true);
             }
         }
 
@@ -2472,23 +2508,18 @@
                 return;
             }
 
-            // O main.py publica status=online no tópico /status.
             if (topic.endsWith('/status')) {
                 const online = String(payload.status || payload.device_status || '').toLowerCase() === 'online';
-                appState.smartBowl.connected = online;
-                saveState();
-                if (appState.activeTab === 'dashboard') renderCurrentView();
+                setFourPetsMqttStatus(online);
                 return;
             }
 
             if (topic.endsWith('/telemetry')) {
-                // Nomes e campos publicados atualmente pelo main.py do ESP32.
                 const fields = {
                     BELA: payload.consumo_bela_ml ?? payload.consumption_bela_ml,
                     PANDORA: payload.consumo_pandora_ml ?? payload.consumption_pandora_ml,
                     THOR: payload.consumo_thor_ml ?? payload.consumption_thor_ml
                 };
-
                 Object.entries(fields).forEach(([name, total]) => {
                     const pet = findFourPetsPet(name);
                     if (pet && total !== undefined && total !== null && Number.isFinite(Number(total))) {
@@ -2503,20 +2534,15 @@
                     appState.smartBowl.lastAnimal = activePet.name;
                 }
 
-                // peso_g / volume_ml / agua_disponivel_ml representam a água restante na tigela.
-                const measured = payload.agua_disponivel_ml ?? payload.volume_ml ?? payload.peso_g ?? payload.weight_g;
+                const measured = payload.nivel_agua_ml ?? payload.agua_disponivel_ml ?? payload.volume_ml ?? payload.peso_g ?? payload.weight_g;
                 if (measured !== undefined && measured !== null && Number.isFinite(Number(measured))) {
-                    appState.smartBowl.currentWeightG = Math.max(0, Number(measured));
-                    appState.smartBowl.currentVolumeMl = Math.min(
-                        appState.smartBowl.capacityMl,
-                        Math.max(0, Number(measured))
-                    );
+                    const level = Math.max(0, Number(measured));
+                    appState.smartBowl.currentWeightG = level;
+                    appState.smartBowl.currentVolumeMl = Math.min(appState.smartBowl.capacityMl, level);
                 }
-
-                appState.smartBowl.connected =
-                    String(payload.device_status || 'online').toLowerCase() === 'online';
+                appState.smartBowl.connected = String(payload.device_status || 'online').toLowerCase() === 'online';
                 saveState();
-                if (appState.activeTab === 'dashboard') renderCurrentView();
+                if (appState.activeTab === 'dashboard') renderCurrentView(true);
                 return;
             }
 
@@ -2524,16 +2550,16 @@
                 const animal = String(payload.animal || payload.animal_ativo || '').trim().toUpperCase();
                 const pet = findFourPetsPet(animal);
                 if (!pet) {
-                    console.warn('Animal recebido via MQTT não cadastrado na tela Pets:', animal);
+                    console.warn('Animal recebido via MQTT não encontrado no cadastro FourPets:', animal,
+                        '. Cadastre/renomeie o pet com o mesmo nome usado no ESP32.');
                     return;
                 }
-
                 if (payload.tipo === 'animal_identificado') {
                     appState.selectedPetId = pet.id;
                     appState.smartBowl.lastAnimal = pet.name;
                     appState.smartBowl.connected = true;
                     saveState();
-                    if (appState.activeTab === 'dashboard') renderCurrentView();
+                    if (appState.activeTab === 'dashboard') renderCurrentView(true);
                 } else if (payload.tipo === 'consumo_registrado') {
                     const total = Number(payload.consumo_diario_ml);
                     const amount = Number(payload.incremento_ml);
@@ -2543,14 +2569,14 @@
                         appState.smartBowl.lastAnimal = pet.name;
                         appState.smartBowl.connected = true;
                         saveState();
-                        if (appState.activeTab === 'dashboard' || appState.activeTab === 'reports') renderCurrentView();
+                        if (appState.activeTab === 'dashboard' || appState.activeTab === 'reports') renderCurrentView(true);
                         showToast('Consumo registrado', `${pet.name}: ${formatMl(amount)} ml ingeridos pela Smart Bowl.`, 'hydro');
                     }
                 }
             }
         }
 
-        // Recupera endpoint e usuário, mas exige a senha a cada nova sessão.
+        // Recupera somente os parâmetros de conexão; a senha é digitada pelo usuário.
         loadMqttConfig();
 
 
